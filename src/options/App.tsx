@@ -16,7 +16,7 @@ export function App() {
   };
 
   return (
-    <div class={`layout${page === "waiting" ? " layout--waiting" : ""}`}>
+    <div class="layout">
       <header>
         <h1 class="scrulk-page-title">Scroll Unlock</h1>
         <p class="scrulk-page-subtitle">What do you want to do with your time?</p>
@@ -24,7 +24,7 @@ export function App() {
 
       <Nav page={page} onChange={changePage} />
 
-      <main>
+      <main class={page === "waiting" ? undefined : "narrow-content"}>
         {page === "home" && <Home />}
         {page === "waiting" && <WaitingEditor onDirtyChange={setWaitingDirty} />}
         {page === "settings" && <Settings />}

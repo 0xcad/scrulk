@@ -77,7 +77,7 @@ export function onDayStateChange(cb: (next: DayState) => void): Unsubscribe {
 }
 
 export function onFocusSessionsChange(
-  cb: (next: FocusSessionsState) => void,
+  cb: (next: FocusSessionsState, previous: FocusSessionsState) => void,
 ): Unsubscribe {
   const listener = (
     changes: Record<string, browser.Storage.StorageChange>,
@@ -86,7 +86,7 @@ export function onFocusSessionsChange(
     if (area !== "local") return;
     const change = changes[FOCUS_SESSIONS_KEY];
     if (!change) return;
-    cb(normalizeFocusSessions(change.newValue));
+    cb(normalizeFocusSessions(change.newValue), normalizeFocusSessions(change.oldValue));
   };
   browser.storage.onChanged.addListener(listener);
   return () => browser.storage.onChanged.removeListener(listener);

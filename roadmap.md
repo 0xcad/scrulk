@@ -61,10 +61,11 @@ Also: "Focus mode".
 
 * need a way to write in time on new time screen, provided it's less than 30 mins...
 
+consider: is there a way to view a computer's full resolution/size? does wayland let your browser do this? if so, require scroll unlock waiting tab to be full screened, essentially, in order to load(?) -prevents you from doing something else on your computer / leaving it focused, but reading something else
+
 ## TODO:
 
 * need to change icons ofc
-* probably a bug with calendar day drawer *arrow to average* thing
 
 another idea:
 * limit clicks in addition to time. or, as the user approaches a breaktime limit, you should also bottleneck how many clicks they get to slow them down
@@ -96,8 +97,6 @@ add a secondary colored fullscreen button for peek previews
 
 TODO: focus mode timer flashes on load
 
-hey, where are negative streaks shown? are they on the waiting confirm screen? still?
-
 idea: a way to share your calendar view on a webserver, as an embed/iframe (works easy with DNS). it's like github's green squares, and it's public accountability
     * requires a server. could give each user a uuid they can reroll (or set), and I only save uuid's on my server that have at least a few days of usage...
     * make a monorepo for both server + extension
@@ -113,8 +112,6 @@ make everything the same width as the "waiting" tab. then make the .cal-bottom a
 I need something that makes my trends easier to see. On "summary" can I put a graph that shows something like 7d 30d 90d all trend lines, overlaid with total time and tracked time? so it'll look like a stock, almost, just not candelsticks.
     * consider instead, a normal distribution of my scrolling habits, and where today is?
 * Should probably replace average with median, right? or at least, show the median in the month card + as a summary card...
-
-consider: is there a way to view a computer's full resolution/size? does wayland let your browser do this? if so, require scroll unlock waiting tab to be full screened, essentially, in order to load(?) -prevents you from doing something else on your computer / leaving it focused, but reading something else
 
 re browser resizability: consider having a flag to turn this feature off (great for tiling window managers, less so for, say, a mac computer). say so in the "resize this window" dialogue, and put a link to the setting...
 

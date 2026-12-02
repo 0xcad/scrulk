@@ -12,7 +12,13 @@ export interface FocusTabSnapshot {
 }
 
 export type FocusSessionStatus = "active" | "inactive";
-export type FocusClosingAction = "ending" | "deleting" | null;
+export interface SavedRegularWindow {
+  originalWindowId: number;
+  browserSessionId: string | null;
+  tabs: FocusTabSnapshot[];
+}
+
+export type FocusClosingAction = "pausing" | "ending" | "deleting" | null;
 
 export interface FocusSession {
   id: string;
@@ -22,6 +28,7 @@ export interface FocusSession {
   browserSessionId: string | null;
   tabs: FocusTabSnapshot[];
   stashedTabs: FocusTabSnapshot[];
+  regularWindows: SavedRegularWindow[];
   createdAt: number;
   updatedAt: number;
   closingAction: FocusClosingAction;
@@ -42,14 +49,30 @@ export function normalizeFocusSessions(raw: unknown): FocusSessionsState {
       ...session,
       tabs: session.tabs.map(normalizeTab),
       stashedTabs: session.stashedTabs.map(normalizeTab),
+      regularWindows: Array.isArray(session.regularWindows)
+        ? session.regularWindows.filter(isSavedRegularWindow).map((window) => ({
+          ...window,
+          tabs: window.tabs.map(normalizeTab),
+          browserSessionId: typeof window.browserSessionId === "string"
+            ? window.browserSessionId
+            : null,
+        }))
+        : [],
       browserSessionId: typeof session.browserSessionId === "string"
         ? session.browserSessionId
         : null,
-      closingAction: session.closingAction === "ending" || session.closingAction === "deleting"
+      closingAction: session.closingAction === "pausing" || session.closingAction === "ending" ||
+        session.closingAction === "deleting"
         ? session.closingAction
         : null,
     })),
   };
+}
+
+function isSavedRegularWindow(value: unknown): value is SavedRegularWindow {
+  if (value === null || typeof value !== "object") return false;
+  const window = value as Partial<SavedRegularWindow>;
+  return typeof window.originalWindowId === "number" && Array.isArray(window.tabs);
 }
 
 function isFocusSession(value: unknown): value is FocusSession {

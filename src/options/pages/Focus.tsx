@@ -19,18 +19,26 @@ export function Focus() {
     return onFocusSessionsChange(setState);
   }, []);
 
+  const canResume = !state.sessions.some((session) => session.status === "active");
+
   return (
     <section>
       <h2 class="scrulk-section-title dashboard-section-title">Focus windows</h2>
       <p>
-        Focus windows block tracked sites and can be closed, saved, and resumed later.
+        Focus mode saves your other browser windows and blocks tracked sites.
+        Close the focus window or open a new browser window to pause focus and bring back your saved windows.
       </p>
       {state.sessions.length === 0 ? (
         <p class="focus-empty">Start focus mode from the extension popup to create a focus window.</p>
       ) : (
         <div class="focus-session-list">
           {state.sessions.map((session, index) => (
-            <FocusSessionDetails session={session} fallbackIndex={index + 1} />
+            <FocusSessionDetails
+              key={session.id}
+              session={session}
+              fallbackIndex={index + 1}
+              canResume={canResume && session.closingAction === null}
+            />
           ))}
         </div>
       )}
@@ -41,9 +49,11 @@ export function Focus() {
 function FocusSessionDetails({
   session,
   fallbackIndex,
+  canResume,
 }: {
   session: FocusSession;
   fallbackIndex: number;
+  canResume: boolean;
 }) {
   const action = (event: Event, operation: () => void) => {
     event.preventDefault();
@@ -80,13 +90,15 @@ function FocusSessionDetails({
           {session.status === "active" ? (
             <button
               type="button"
+              disabled={session.closingAction !== null}
               onClick={(event) => action(event, () => {
                 void sendCommand({ type: "focus:end", sessionId: session.id });
               })}
-            >end</button>
+            >{session.closingAction ? "ending…" : "end"}</button>
           ) : (
             <button
               type="button"
+              disabled={!canResume}
               onClick={(event) => action(event, () => {
                 void sendCommand({ type: "focus:resume", sessionId: session.id });
               })}

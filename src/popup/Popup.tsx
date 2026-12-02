@@ -276,9 +276,10 @@ export function Popup() {
             <>
               <button
                 type="button"
+                disabled={focusSession.closingAction !== null}
                 onClick={() => sendCommand({ type: "focus:end", sessionId: focusSession.id })}
               >
-                end focus
+                {focusSession.closingAction ? "ending focus…" : "end focus"}
               </button>
               <button
                 type="button"

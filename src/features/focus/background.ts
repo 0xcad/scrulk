@@ -1,12 +1,14 @@
 import browser from "webextension-polyfill";
 import { hostnameOf, isTracked } from "../../shared/domain";
-import type { FocusSession, FocusTabSnapshot } from "../../shared/focusSessions";
+import type {
+  FocusClosingAction, FocusSession, FocusTabSnapshot,
+} from "../../shared/focusSessions";
 import { getFocusSessions, getSettings, setFocusSessions } from "../../shared/storage";
-import { shouldDeleteFocusSessionForTabRemoval } from "./model";
 
 const FOCUS_BLOCK_RULE_ID = 10_002;
 const WINDOW_SESSION_KEY = "scrulkFocusSessionId";
-let lastRegularWindowId: number | null = null;
+const WINDOW_CLOSE_WAIT_MS = 1_000;
+const WINDOW_CLOSE_POLL_MS = 100;
 
 type FirefoxSessions = typeof browser.sessions & {
   setWindowValue?: (windowId: number, key: string, value: unknown) => Promise<void>;
@@ -44,6 +46,19 @@ function sessionForWindow(sessions: FocusSession[], windowId: number): FocusSess
   );
 }
 
+function isRegularWindow(window: browser.Windows.Window): boolean {
+  return window.type === "normal" && !window.incognito;
+}
+
+async function focusExistingSession(sessions: FocusSession[]): Promise<boolean> {
+  const existing = sessions.find((session) => session.status === "active");
+  if (!existing) return false;
+  if (existing.runtimeWindowId !== null) {
+    await browser.windows.update(existing.runtimeWindowId, { focused: true }).catch(() => undefined);
+  }
+  return true;
+}
+
 async function persistSession(next: FocusSession): Promise<void> {
   const state = await getFocusSessions();
   await setFocusSessions({
@@ -60,7 +75,7 @@ async function attachFirefoxWindowValue(windowId: number, sessionId: string): Pr
 export async function syncFocusBlockRule(): Promise<void> {
   const [state, settings] = await Promise.all([getFocusSessions(), getSettings()]);
   const tabIds = state.sessions
-    .filter((session) => session.status === "active")
+    .filter((session) => session.status === "active" && session.closingAction === null)
     .flatMap((session) => session.tabs)
     .map((tab) => tab.runtimeTabId)
     .filter((id): id is number => id !== null);
@@ -84,10 +99,10 @@ export async function syncFocusBlockRule(): Promise<void> {
 }
 
 export async function startFocus(windowId: number): Promise<void> {
-  const window = await browser.windows.get(windowId, { populate: true });
-  if (window.incognito || window.type !== "normal" || !window.tabs) return;
   const state = await getFocusSessions();
-  if (sessionForWindow(state.sessions, windowId)) return;
+  if (await focusExistingSession(state.sessions)) return;
+  const window = await browser.windows.get(windowId, { populate: true });
+  if (!isRegularWindow(window) || !window.tabs) return;
   const settings = await getSettings();
   const now = Date.now();
   const snapshots = window.tabs.map((tab) => snapshotTab(tab));
@@ -107,6 +122,7 @@ export async function startFocus(windowId: number): Promise<void> {
     browserSessionId: null,
     tabs,
     stashedTabs,
+    regularWindows: [],
     createdAt: now,
     updatedAt: now,
     closingAction: null,
@@ -126,6 +142,7 @@ export async function startFocus(windowId: number): Promise<void> {
   if (trackedIds.length > 0) await browser.tabs.remove(trackedIds).catch(() => undefined);
   await syncFocusWindow(windowId);
   await syncFocusBlockRule();
+  await closeRegularWindows(session.id, windowId);
 }
 
 export async function stashFocusTab(tabId: number): Promise<void> {
@@ -161,12 +178,9 @@ async function regularWindowTarget(excludingWindowId?: number): Promise<number |
     .map((session) => session.runtimeWindowId));
   const candidates = windows.filter((window) =>
     window.id !== undefined && window.id !== excludingWindowId &&
-    window.type === "normal" && !window.incognito && !focusedIds.has(window.id)
+    isRegularWindow(window) && !focusedIds.has(window.id)
   );
-  if (lastRegularWindowId !== null && candidates.some((window) => window.id === lastRegularWindowId)) {
-    return lastRegularWindowId;
-  }
-  return candidates[0]?.id ?? null;
+  return (candidates.find((window) => window.focused) ?? candidates[0])?.id ?? null;
 }
 
 async function restoreTabsOutsideFocus(
@@ -174,14 +188,13 @@ async function restoreTabsOutsideFocus(
   excludingWindowId?: number,
 ): Promise<void> {
   if (tabs.length === 0) return;
-  let target = await regularWindowTarget(excludingWindowId);
+  const target = await regularWindowTarget(excludingWindowId);
   if (target === null) {
-    const created = await createWindowFromSnapshots(tabs);
-    target = created.id ?? null;
+    await createWindowFromSnapshots(tabs);
     return;
   }
   for (const tab of tabs) {
-    await createTabFromSnapshot(target, tab, false);
+    await createTabFromSnapshot(target, tab);
   }
 }
 
@@ -194,76 +207,188 @@ function restorableUrl(url: string): string | undefined {
 async function createTabFromSnapshot(
   windowId: number,
   snapshot: FocusTabSnapshot,
-  active: boolean,
+  index?: number,
 ): Promise<browser.Tabs.Tab> {
   const url = restorableUrl(snapshot.url);
-  const tab = await browser.tabs.create({
-    windowId,
-    active,
-    ...(url ? { url } : {}),
-  }).catch(() => browser.tabs.create({ windowId, active }));
-  if (snapshot.pinned && tab.id !== undefined) {
-    await browser.tabs.update(tab.id, { pinned: true }).catch(() => undefined);
+  const options = { windowId, index, active: false, pinned: snapshot.pinned, url };
+  // Firefox can create an unloaded tab with its saved title. Chrome can
+  // discard a tab once it exists.
+  if (url && typeof browser.runtime.getBrowserInfo === "function") {
+    const unloaded = await browser.tabs.create({ ...options, discarded: true, title: snapshot.title })
+      .catch(() => null);
+    if (unloaded) return unloaded;
   }
+  const tab = await browser.tabs.create(options)
+    .catch(() => browser.tabs.create({ ...options, url: undefined }));
+  if (url && tab.id !== undefined) await browser.tabs.discard(tab.id).catch(() => undefined);
   return tab;
+}
+
+async function restoreNativeWindow(sessionId: string | null): Promise<browser.Windows.Window | undefined> {
+  if (!sessionId) return undefined;
+  const restored = await browser.sessions.restore(sessionId).catch(() => null);
+  const window = restored?.window;
+  if (window?.id !== undefined) {
+    const tabs = window.tabs ?? await browser.tabs.query({ windowId: window.id });
+    await Promise.all(tabs.map(async (tab) => {
+      if (!tab.active && !tab.discarded && !tab.audible && tab.id !== undefined) {
+        await browser.tabs.discard(tab.id).catch(() => undefined);
+      }
+    }));
+  }
+  return window;
 }
 
 async function createWindowFromSnapshots(
   snapshots: FocusTabSnapshot[],
 ): Promise<browser.Windows.Window> {
-  const first = snapshots[0];
-  const firstUrl = first ? restorableUrl(first.url) : undefined;
-  const window = await browser.windows.create(firstUrl ? { url: firstUrl } : {});
+  const selectedIndex = Math.max(0, snapshots.findIndex((snapshot) => snapshot.active));
+  const selected = snapshots[selectedIndex];
+  const url = selected && restorableUrl(selected.url);
+  const window = await browser.windows.create(url ? { url } : {});
   if (window.id === undefined) return window;
   const initialTab = window.tabs?.[0];
-  if (first?.pinned && initialTab?.id !== undefined) {
-    await browser.tabs.update(initialTab.id, { pinned: true }).catch(() => undefined);
+  if (selected?.pinned && initialTab?.id !== undefined) {
+    await browser.tabs.update(initialTab.id, { pinned: true });
   }
-  for (const snapshot of snapshots.slice(1)) {
-    await createTabFromSnapshot(window.id, snapshot, false);
+  for (const [index, snapshot] of snapshots.entries()) {
+    if (index !== selectedIndex) await createTabFromSnapshot(window.id, snapshot, index);
   }
   return browser.windows.get(window.id, { populate: true });
+}
+
+async function closeRegularWindows(sessionId: string, focusWindowId: number): Promise<void> {
+  const session = (await getFocusSessions()).sessions.find((entry) => entry.id === sessionId);
+  if (!session) return;
+  const windows = await browser.windows.getAll({ populate: true });
+  session.regularWindows = windows.flatMap((window) =>
+    isRegularWindow(window) && window.id !== undefined && window.id !== focusWindowId && window.tabs
+      ? [{
+        originalWindowId: window.id,
+        browserSessionId: null,
+        tabs: window.tabs.map((tab) => ({ ...snapshotTab(tab), runtimeTabId: null })),
+      }]
+      : []
+  );
+  if (session.regularWindows.length === 0) return;
+  await persistSession(session);
+  for (const window of session.regularWindows) {
+    const recent = await recentlyClosedWindows();
+    if (!await removeWindow(window.originalWindowId)) {
+      const openIds = new Set((await browser.windows.getAll()).map((entry) => entry.id));
+      session.regularWindows = session.regularWindows.filter((saved) => !openIds.has(saved.originalWindowId));
+      await persistSession(session);
+      await finishFocus(session, "pausing");
+      return;
+    }
+    window.browserSessionId = await recentlyClosedWindowId(window.tabs, recent);
+    await persistSession(session);
+  }
+}
+
+async function restoreRegularWindows(session: FocusSession): Promise<boolean> {
+  let reopened = false;
+  for (const saved of [...session.regularWindows]) {
+    const original = await browser.windows.get(saved.originalWindowId, { populate: true })
+      .catch(() => null);
+    // A worker can stop after saving the snapshot and before closing the original.
+    if (!original || original.id === session.runtimeWindowId ||
+      !isRegularWindow(original) || !original.tabs ||
+      windowFingerprint(original.tabs) !== sessionFingerprint(saved)) {
+      const window = await restoreNativeWindow(saved.browserSessionId) ?? await createWindowFromSnapshots(saved.tabs);
+      if (window.id === undefined) throw new Error("Could not restore a regular window");
+      reopened = true;
+    }
+    session.regularWindows = session.regularWindows.filter((window) => window !== saved);
+    await persistSession(session);
+  }
+  return reopened;
+}
+
+async function removeWindow(windowId: number): Promise<boolean> {
+  // Chrome can acknowledge the request before the window closes. Firefox can
+  // leave the request pending after a close prompt is canceled.
+  let rejected = false;
+  void browser.windows.remove(windowId).catch(() => { rejected = true; });
+  const deadline = Date.now() + WINDOW_CLOSE_WAIT_MS;
+  while (true) {
+    const windows = await browser.windows.getAll();
+    if (!windows.some((window) => window.id === windowId)) return true;
+    if (rejected || Date.now() >= deadline) return false;
+    await new Promise<void>((resolve) => setTimeout(resolve, WINDOW_CLOSE_POLL_MS));
+  }
 }
 
 export async function endFocus(sessionId: string): Promise<void> {
   const state = await getFocusSessions();
   const session = state.sessions.find((candidate) => candidate.id === sessionId);
-  if (!session || session.status !== "active" || session.runtimeWindowId === null) return;
+  if (session?.status === "active") await finishFocus(session, "ending");
+}
+
+async function finishFocus(
+  session: FocusSession,
+  action: NonNullable<FocusClosingAction>,
+  alreadyClosed = false,
+): Promise<boolean> {
   const windowId = session.runtimeWindowId;
-  await syncFocusWindow(windowId);
-  const refreshed = (await getFocusSessions()).sessions.find((candidate) => candidate.id === sessionId);
-  if (!refreshed) return;
-  const stashed = refreshed.stashedTabs;
-  const next: FocusSession = {
-    ...refreshed,
-    status: "inactive",
-    runtimeWindowId: null,
-    tabs: refreshed.tabs.map((tab) => ({ ...tab, runtimeTabId: null })),
-    stashedTabs: [],
-    closingAction: "ending",
-    updatedAt: Date.now(),
-  };
-  await persistSession(next);
+  if (windowId !== null && !alreadyClosed && session.closingAction === null) {
+    await syncFocusWindow(windowId);
+    session = (await getFocusSessions()).sessions.find((entry) => entry.id === session.id) ?? session;
+  }
+  session.closingAction = action;
+  if (alreadyClosed) {
+    session.browserSessionId = await recentlyClosedWindowId(session.tabs);
+    session.status = "inactive";
+    session.runtimeWindowId = null;
+    session.tabs = session.tabs.map((tab) => ({ ...tab, runtimeTabId: null }));
+  }
+  await persistSession(session);
   await syncFocusBlockRule();
-  await restoreTabsOutsideFocus(stashed, windowId);
-  await browser.windows.remove(windowId).catch(() => undefined);
-  const browserSessionId = await recentlyClosedWindowId(next);
-  await persistSession({
-    ...next,
-    browserSessionId,
-    closingAction: null,
-    updatedAt: Date.now(),
-  });
+  // Restore first, since closing the last browser window can shut down the worker.
+  const reopened = await restoreRegularWindows(session);
+  if (session.closingAction === "ending" && session.stashedTabs.length &&
+    await regularWindowTarget(windowId ?? undefined) === null) {
+    await createWindowFromSnapshots(session.stashedTabs);
+    session.stashedTabs = [];
+    await persistSession(session);
+  }
+  let closed = alreadyClosed || windowId === null;
+  if (windowId !== null && !alreadyClosed) {
+    const recent = await recentlyClosedWindows();
+    closed = await removeWindow(windowId);
+    session.browserSessionId = closed ? await recentlyClosedWindowId(session.tabs, recent) : null;
+  }
+  if (session.closingAction === "ending" && session.stashedTabs.length) {
+    const excluded = windowId ?? undefined;
+    session.status = "inactive";
+    session.runtimeWindowId = null;
+    await persistSession(session);
+    await restoreTabsOutsideFocus(session.stashedTabs, excluded);
+    session.stashedTabs = [];
+  }
+  if (session.closingAction === "deleting") {
+    const state = await getFocusSessions();
+    await setFocusSessions({ sessions: state.sessions.filter((entry) => entry.id !== session.id) });
+  } else {
+    await persistSession({
+      ...session,
+      status: "inactive",
+      runtimeWindowId: null,
+      tabs: session.tabs.map((tab) => ({ ...tab, runtimeTabId: null })),
+      closingAction: null,
+      updatedAt: Date.now(),
+    });
+  }
+  await syncFocusBlockRule();
+  return reopened && closed;
 }
 
 export async function resumeFocus(sessionId: string): Promise<void> {
   const state = await getFocusSessions();
+  if (await focusExistingSession(state.sessions)) return;
   const session = state.sessions.find((candidate) => candidate.id === sessionId);
-  if (!session || session.status !== "inactive") return;
-  const restored = session.browserSessionId
-    ? await browser.sessions.restore(session.browserSessionId).catch(() => null)
-    : null;
-  const window = restored?.window ??
+  if (!session || session.status !== "inactive" || session.closingAction !== null) return;
+  const window = await restoreNativeWindow(session.browserSessionId) ??
     await createWindowFromSnapshots(session.tabs);
   if (window.id === undefined || !window.tabs) return;
   const tabs = window.tabs.map((tab, index) => snapshotTab(tab, session.tabs[index]));
@@ -288,17 +413,18 @@ export async function resumeFocus(sessionId: string): Promise<void> {
   await persistSession(next);
   await attachFirefoxWindowValue(window.id, session.id);
   await syncFocusBlockRule();
+  await closeRegularWindows(session.id, window.id);
 }
 
 export async function deleteFocus(sessionId: string): Promise<void> {
   const state = await getFocusSessions();
   const session = state.sessions.find((candidate) => candidate.id === sessionId);
   if (!session) return;
-  await setFocusSessions({ sessions: state.sessions.filter((candidate) => candidate.id !== sessionId) });
-  await syncFocusBlockRule();
-  if (session.status === "active" && session.runtimeWindowId !== null) {
-    await browser.windows.remove(session.runtimeWindowId).catch(() => undefined);
+  if (session.status === "active") {
+    await finishFocus(session, "deleting");
+    return;
   }
+  await setFocusSessions({ sessions: state.sessions.filter((candidate) => candidate.id !== sessionId) });
 }
 
 export async function renameFocus(sessionId: string, name: string | null): Promise<void> {
@@ -329,7 +455,8 @@ export async function syncFocusWindow(windowId: number): Promise<void> {
   const state = await getFocusSessions();
   const session = sessionForWindow(state.sessions, windowId);
   if (!session || session.closingAction !== null) return;
-  const tabs = await browser.tabs.query({ windowId }).catch(() => []);
+  const tabs = await browser.tabs.query({ windowId }).catch(() => null);
+  if (!tabs?.length) return;
   const priorByRuntimeId = new Map(session.tabs.map((tab) => [tab.runtimeTabId, tab]));
   const next = tabs.map((tab) => snapshotTab(tab, priorByRuntimeId.get(tab.id ?? null)));
   await persistSession({ ...session, tabs: next, updatedAt: Date.now() });
@@ -358,17 +485,10 @@ export async function handleFocusTabRemoved(
   tabId: number,
   removeInfo: browser.Tabs.OnRemovedRemoveInfoType,
 ): Promise<void> {
+  if (removeInfo.isWindowClosing) return;
   const state = await getFocusSessions();
   const session = sessionForWindow(state.sessions, removeInfo.windowId);
   if (!session || session.closingAction !== null) return;
-  if (shouldDeleteFocusSessionForTabRemoval(session, tabId, removeInfo)) {
-    await setFocusSessions({
-      sessions: state.sessions.filter((candidate) => candidate.id !== session.id),
-    });
-    await syncFocusBlockRule();
-    return;
-  }
-  if (removeInfo.isWindowClosing) return;
   await persistSession({
     ...session,
     tabs: session.tabs.filter((tab) => tab.runtimeTabId !== tabId),
@@ -380,32 +500,40 @@ export async function handleFocusTabRemoved(
 export async function handleFocusWindowRemoved(windowId: number): Promise<void> {
   const state = await getFocusSessions();
   const session = sessionForWindow(state.sessions, windowId);
-  if (!session) return;
-  const inactive: FocusSession = {
-    ...session,
-    status: "inactive",
-    runtimeWindowId: null,
-    tabs: session.tabs.map((tab) => ({ ...tab, runtimeTabId: null })),
-    closingAction: null,
-    updatedAt: Date.now(),
-  };
-  await persistSession(inactive);
-  const browserSessionId = await recentlyClosedWindowId(inactive);
-  if (browserSessionId) await persistSession({ ...inactive, browserSessionId });
-  await syncFocusBlockRule();
+  if (session) await finishFocus(session, session.closingAction ?? "pausing", true);
 }
 
-export async function handleFocusWindowChanged(windowId: number): Promise<void> {
-  if (windowId === browser.windows.WINDOW_ID_NONE) return;
+function newTabPlaceholderId(window: browser.Windows.Window): number | undefined {
+  const tab = window.tabs?.[0];
+  if (window.tabs?.length !== 1 || !tab || tab.pinned) return undefined;
+  const url = tab.pendingUrl ?? tab.url;
+  return url === "about:blank" || url === "about:newtab" || url === "about:home" ||
+    url === "chrome://newtab/" ||
+    url === "chrome://new-tab-page/" ? tab.id : undefined;
+}
+
+export async function handleFocusWindowCreated(windowId: number): Promise<void> {
   const state = await getFocusSessions();
-  if (!sessionForWindow(state.sessions, windowId)) lastRegularWindowId = windowId;
+  if (sessionForWindow(state.sessions, windowId)) return;
+  const session = state.sessions.find((entry) => entry.status === "active");
+  if (!session) return;
+  const window = await browser.windows.get(windowId, { populate: true }).catch(() => null);
+  if (!window || !isRegularWindow(window)) return;
+  const placeholderId = newTabPlaceholderId(window);
+  const reopened = await finishFocus(session, "pausing");
+  if (!reopened || placeholderId === undefined) return;
+  if (await regularWindowTarget(windowId) === null) return;
+  const current = await browser.windows.get(windowId, { populate: true }).catch(() => null);
+  if (current && newTabPlaceholderId(current) === placeholderId) {
+    await removeWindow(windowId);
+  }
 }
 
 function windowFingerprint(tabs: browser.Tabs.Tab[]): string {
-  return tabs.map((tab) => tabUrl(tab)).join("\n");
+  return [...tabs].sort((a, b) => a.index - b.index).map(tabUrl).join("\n");
 }
 
-function sessionFingerprint(session: FocusSession): string {
+function sessionFingerprint(session: Pick<FocusSession, "tabs">): string {
   return [...session.tabs].sort((a, b) => a.index - b.index).map((tab) => tab.url).join("\n");
 }
 
@@ -422,13 +550,13 @@ export async function reconcileFocusWindows(trustRuntimeIds = false): Promise<vo
       continue;
     }
     let matched = trustRuntimeIds
-      ? windows.find((window) => window.id === session.runtimeWindowId)
+      ? windows.find((window) => window.id === session.runtimeWindowId && !claimed.has(window.id))
       : undefined;
     if (!matched) {
       const api = sessionsApi();
       if (api.getWindowValue) {
         for (const window of windows) {
-          if (window.id === undefined || claimed.has(window.id)) continue;
+          if (window.id === undefined || claimed.has(window.id) || !isRegularWindow(window)) continue;
           const marker = await api.getWindowValue(window.id, WINDOW_SESSION_KEY).catch(() => null);
           if (marker === session.id) {
             matched = window;
@@ -439,7 +567,7 @@ export async function reconcileFocusWindows(trustRuntimeIds = false): Promise<vo
     }
     if (!matched) {
       const candidates = windows.filter((window) =>
-        window.id !== undefined && !claimed.has(window.id) && window.tabs &&
+        window.id !== undefined && !claimed.has(window.id) && isRegularWindow(window) && window.tabs &&
         windowFingerprint(window.tabs) === sessionFingerprint(session)
       );
       if (candidates.length === 1) matched = candidates[0];
@@ -450,7 +578,7 @@ export async function reconcileFocusWindows(trustRuntimeIds = false): Promise<vo
         status: "inactive",
         runtimeWindowId: null,
         tabs: session.tabs.map((tab) => ({ ...tab, runtimeTabId: null })),
-        closingAction: null,
+        closingAction: session.closingAction ?? "pausing",
       });
       continue;
     }
@@ -459,19 +587,42 @@ export async function reconcileFocusWindows(trustRuntimeIds = false): Promise<vo
       ...session,
       runtimeWindowId: matched.id,
       tabs: matched.tabs.map((tab, index) => snapshotTab(tab, session.tabs[index])),
-      closingAction: null,
     });
     await attachFirefoxWindowValue(matched.id, session.id);
   }
   await setFocusSessions({ sessions: nextSessions });
+  for (const session of nextSessions) {
+    if (session.closingAction !== null) await finishFocus(session, session.closingAction);
+  }
+  const { sessions } = await getFocusSessions();
+  const active = sessions.filter((session) => session.status === "active");
+  const foreground = windows.find((window) => window.focused);
+  const keep = active.find((session) => session.runtimeWindowId === foreground?.id) ??
+    active.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  for (const session of active) {
+    if (session !== keep) await finishFocus(session, "pausing");
+  }
+  if (keep) {
+    const regular = await regularWindowTarget(keep.runtimeWindowId ?? undefined);
+    if (regular !== null) await finishFocus(keep, "pausing");
+  }
   await syncFocusBlockRule();
 }
 
-async function recentlyClosedWindowId(session: FocusSession): Promise<string | null> {
-  const recent = await browser.sessions.getRecentlyClosed({ maxResults: 5 }).catch(() => []);
-  const fingerprint = sessionFingerprint(session);
+function recentlyClosedWindows(): Promise<browser.Sessions.Session[]> {
+  return browser.sessions.getRecentlyClosed().catch(() => []);
+}
+
+async function recentlyClosedWindowId(
+  tabs: FocusTabSnapshot[],
+  before: browser.Sessions.Session[] = [],
+): Promise<string | null> {
+  const recent = await recentlyClosedWindows();
+  const fingerprint = sessionFingerprint({ tabs });
   const match = recent.find((entry) =>
-    entry.window?.tabs && windowFingerprint(entry.window.tabs) === fingerprint
+    entry.window?.sessionId && entry.window.tabs &&
+    windowFingerprint(entry.window.tabs) === fingerprint &&
+    !before.some((prior) => prior.window?.sessionId === entry.window?.sessionId)
   );
   return match?.window?.sessionId ?? null;
 }
@@ -492,5 +643,5 @@ export async function stashTrackedFocusTabs(): Promise<void> {
 export async function isFocusWindow(windowId: number | undefined): Promise<boolean> {
   if (windowId === undefined) return false;
   const state = await getFocusSessions();
-  return sessionForWindow(state.sessions, windowId) !== undefined;
+  return sessionForWindow(state.sessions, windowId)?.closingAction === null;
 }

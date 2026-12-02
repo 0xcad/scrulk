@@ -34,7 +34,7 @@ import { syncDelayedSettingsRemovals } from "./delayedSettingsRemovals";
 import {
   enforceFocusNavigation,
   handleFocusTabRemoved,
-  handleFocusWindowChanged,
+  handleFocusWindowCreated,
   handleFocusWindowRemoved,
   reconcileFocusWindows,
   stashTrackedFocusTabs,
@@ -158,13 +158,21 @@ browser.webNavigation.onBeforeNavigate.addListener((details) => {
   });
 });
 
-browser.windows.onFocusChanged.addListener((windowId) =>
+browser.windows.onFocusChanged.addListener(() =>
   runBackgroundTask(async () => {
-    await handleFocusWindowChanged(windowId);
     await recompute();
     await syncCameraHubForActiveTab();
   })
 );
+
+browser.windows.onCreated.addListener(({ id }) => {
+  if (id === undefined) return;
+  void runBackgroundTask(async () => {
+    await handleFocusWindowCreated(id);
+    await recompute();
+    await syncCameraHubForActiveTab();
+  });
+});
 
 browser.windows.onRemoved.addListener((windowId) =>
   runBackgroundTask(async () => {
@@ -269,7 +277,13 @@ onDayStateChange(() => {
   void runBackgroundTask(syncCameraHubForActiveTab);
 });
 
-onFocusSessionsChange(() => {
+onFocusSessionsChange((next, previous) => {
+  const activeWindowIds = (state: typeof next) => state.sessions
+    .filter((session) => session.status === "active" && session.closingAction === null)
+    .map((session) => session.runtimeWindowId);
+  const before = new Set(activeWindowIds(previous));
+  const after = activeWindowIds(next);
+  if (before.size === after.length && after.every((id) => before.has(id))) return;
   void runBackgroundTask(async () => {
     const settings = await getSettings();
     await refreshAllTabIcons(settings.trackedSites);

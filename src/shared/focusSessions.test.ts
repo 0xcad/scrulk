@@ -21,6 +21,7 @@ describe("normalizeFocusSessions", () => {
       }],
     });
     expect(state.sessions[0]?.browserSessionId).toBeNull();
+    expect(state.sessions[0]?.regularWindows).toEqual([]);
     expect(state.sessions[0]?.tabs[0]).toMatchObject({
       id: "tab-1",
       runtimeTabId: null,

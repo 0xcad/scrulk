@@ -4,8 +4,8 @@ import type { MonthlyUsage } from "./usageTrends";
 import {
   calendarChartMaximum,
   displayedUsage,
-  hourGuideValues,
   maximumDisplayedUsage,
+  usageGuideValues,
 } from "./CalendarChart";
 
 function day(
@@ -97,33 +97,34 @@ describe("maximumDisplayedUsage", () => {
   });
 });
 
-describe("hourGuideValues", () => {
-  const HOUR = 60 * 60_000;
+describe("usageGuideValues", () => {
   const MINUTE = 60_000;
+  const guides = (maximumMinutes: number, averages: number[] = [], axisMinutes = maximumMinutes * 1.12) =>
+    usageGuideValues(maximumMinutes * MINUTE, axisMinutes * MINUTE, averages.map((minutes) => minutes * MINUTE))
+      .map((value) => value / MINUTE);
 
-  it("draws whole hours through the maximum displayed bar", () => {
-    expect(hourGuideValues(3 * HOUR, [])).toEqual([
-      HOUR,
-      2 * HOUR,
-      3 * HOUR,
-    ]);
-    expect(hourGuideValues(3 * HOUR - 1, [])).toEqual([HOUR, 2 * HOUR]);
+  it.each([
+    { maximum: 0, expected: [] },
+    { maximum: 14, expected: [] },
+    { maximum: 15, expected: [15] },
+    { maximum: 59, expected: [15, 30, 45] },
+    { maximum: 60, expected: [30, 60] },
+    { maximum: 119, expected: [30, 60, 90] },
+    { maximum: 120, expected: [60, 120] },
+    { maximum: 180, expected: [60, 120, 180] },
+    { maximum: 240, expected: [120, 240] },
+    { maximum: 400, expected: [120, 240, 360] },
+  ])("chooses sparse guides through a $maximum-minute maximum", ({ maximum, expected }) => {
+    expect(guides(maximum)).toEqual(expected);
   });
 
-  it("suppresses guides within ten minutes of displayed averages", () => {
-    expect(hourGuideValues(3 * HOUR, [
-      HOUR + 6 * MINUTE,
-      2 * HOUR + 6 * MINUTE,
-    ])).toEqual([3 * HOUR]);
+  it("suppresses guides near either displayed average", () => {
+    expect(guides(180, [66, 126])).toEqual([180]);
+    expect(guides(180, [66])).toEqual([120, 180]);
   });
 
-  it("treats exactly ten minutes as within the exclusion", () => {
-    expect(hourGuideValues(2 * HOUR, [HOUR + 10 * MINUTE])).toEqual([
-      2 * HOUR,
-    ]);
-    expect(hourGuideValues(2 * HOUR, [HOUR + 10 * MINUTE + 1])).toEqual([
-      HOUR,
-      2 * HOUR,
-    ]);
+  it("measures the clearance relative to the chart height, including the boundary", () => {
+    expect(guides(45, [36], 50)).toEqual([15, 30, 45]);
+    expect(guides(45, [36], 80)).toEqual([15, 45]);
   });
 });

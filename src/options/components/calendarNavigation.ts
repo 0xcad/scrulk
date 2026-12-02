@@ -15,6 +15,15 @@ export function shiftMonth(
   return { year: shifted.getFullYear(), month: shifted.getMonth() };
 }
 
+export function adjacentRecordedDay<Day extends { date: string }>(
+  days: readonly Day[],
+  date: string,
+  direction: -1 | 1,
+): Day | undefined {
+  const index = days.findIndex((day) => day.date === date);
+  return index < 0 ? undefined : days[index + direction];
+}
+
 export function monthNavigationBounds(
   viewMonth: CalendarMonth,
   installedAt: number,

@@ -551,6 +551,12 @@ dl dd small {
 }
 
 /* Calendar */
+.calendar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .cal {
   display: flex;
   flex-direction: column;
@@ -613,6 +619,15 @@ dl dd small {
 
 .cal-day-slot:hover {
   background: transparent;
+}
+
+.cal-day-slot.selected {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.cal-day-slot.selected:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 .cal-day-slot:disabled {
@@ -681,12 +696,6 @@ dl dd small {
   font-weight: bold;
 }
 
-.cal-day-slot.selected .cal-day-num {
-  border-top: 1px solid;
-  padding-top: 2px;
-  margin-top: 4px;
-}
-
 .cal-average-line {
   position: absolute;
   left: 0;
@@ -725,7 +734,7 @@ dl dd small {
   left: auto;
 }
 
-.cal-hour-line {
+.cal-guide-line {
   position: absolute;
   left: 0;
   right: 0;
@@ -734,7 +743,7 @@ dl dd small {
   pointer-events: none;
 }
 
-.cal-hour-label {
+.cal-guide-label {
   position: absolute;
   left: 2px;
   z-index: 2;

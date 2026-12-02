@@ -6,6 +6,7 @@ import {
 } from "../../shared/history";
 import { formatDuration } from "../../shared/wakeDay";
 import { AverageArrow } from "./AverageArrow";
+import { adjacentRecordedDay } from "./calendarNavigation";
 import { UsageLegend, UsagePie } from "./UsagePie";
 import {
   percentageDifference,
@@ -72,9 +73,8 @@ export function DayDrawer({ days, selectedDate, onSelect, showAllSitesTime }: Pr
     );
   }
 
-  const idx = days.findIndex((d) => d.date === selectedDate);
-  const prev = idx > 0 ? days[idx - 1] : undefined;
-  const next = idx >= 0 && idx < days.length - 1 ? days[idx + 1] : undefined;
+  const prev = adjacentRecordedDay(days, selectedDate, -1);
+  const next = adjacentRecordedDay(days, selectedDate, 1);
 
   const trackedAverageMs = averages?.trackedMs ?? null;
   const allSitesAverageMs = averages?.allSitesMs ?? null;

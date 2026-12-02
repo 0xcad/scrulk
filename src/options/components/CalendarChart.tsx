@@ -23,8 +23,12 @@ interface CalendarDay {
 }
 
 const CHART_HEADROOM = 1.12;
-const HOUR_MS = 60 * 60_000;
-const HOUR_GUIDE_EXCLUSION_MS = 10 * 60_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const GUIDE_INTERVALS_MINUTES = [120, 60, 30, 15];
+const TARGET_GUIDE_COUNT = 2;
+// Leave about 18px between a guide and an average on the 240px plot.
+const GUIDE_AVERAGE_CLEARANCE = 0.075;
 const WEEKDAY_MARKERS = ["S", "M", "T", "W", "T", "F", "S"];
 
 function pad(n: number): string {
@@ -90,14 +94,21 @@ export function maximumDisplayedUsage(
   return maximum;
 }
 
-export function hourGuideValues(
+export function usageGuideValues(
   maximumUsageMs: number,
+  chartMaximum: number,
   averageValuesMs: number[],
 ): number[] {
+  // A coarser interval takes over once it can draw at least two guides.
+  const intervalMinutes = GUIDE_INTERVALS_MINUTES.find(
+    (minutes) => maximumUsageMs >= TARGET_GUIDE_COUNT * minutes * MINUTE_MS,
+  ) ?? 15;
+  const interval = intervalMinutes * MINUTE_MS;
+  const clearance = chartMaximum * GUIDE_AVERAGE_CLEARANCE;
   const guides: number[] = [];
-  for (let valueMs = HOUR_MS; valueMs <= maximumUsageMs; valueMs += HOUR_MS) {
+  for (let valueMs = interval; valueMs <= maximumUsageMs; valueMs += interval) {
     const isNearAverage = averageValuesMs.some(
-      (averageMs) => Math.abs(averageMs - valueMs) <= HOUR_GUIDE_EXCLUSION_MS,
+      (averageMs) => Math.abs(averageMs - valueMs) <= clearance,
     );
     if (!isNearAverage) guides.push(valueMs);
   }
@@ -195,7 +206,7 @@ export function CalendarChart({
     averages.trackedAverageMs,
     showFullUsage ? averages.allSitesAverageMs : null,
   ].filter((value): value is number => value !== null);
-  const hourGuides = hourGuideValues(maximum?.valueMs ?? 0, displayedAverages);
+  const guides = usageGuideValues(maximum?.valueMs ?? 0, chartMaximum, displayedAverages);
   const maximumDayIndex = maximum === null
     ? -1
     : calendarDays.findIndex(({ date }) => date === maximum.date);
@@ -255,8 +266,8 @@ export function CalendarChart({
         aria-label={`Daily usage for ${monthLabel(viewMonth.year, viewMonth.month)}`}
       >
         <div class="cal-chart-plot">
-          {hourGuides.map((valueMs) => (
-            <HourGuide
+          {guides.map((valueMs) => (
+            <UsageGuide
               key={valueMs}
               valueMs={valueMs}
               maximum={chartMaximum}
@@ -327,8 +338,10 @@ export function CalendarChart({
 
               return (
                 <button
+                  key={calendarDay.date}
                   type="button"
                   class={classes}
+                  data-calendar-date={calendarDay.date}
                   disabled={!record || isPreInstall}
                   onClick={() => onSelect(calendarDay.date)}
                   aria-label={label}
@@ -417,24 +430,26 @@ function AverageLine({
   );
 }
 
-function HourGuide({
+function UsageGuide({
   valueMs,
   maximum,
 }: {
   valueMs: number;
   maximum: number;
 }) {
-  const label = `${valueMs / HOUR_MS}h`;
+  const label = valueMs % HOUR_MS === 0
+    ? `${valueMs / HOUR_MS}h`
+    : `${valueMs / MINUTE_MS}m`;
   const bottom = percentage(valueMs, maximum);
   return (
     <>
       <div
-        class="cal-hour-line"
+        class="cal-guide-line"
         style={{ bottom }}
         aria-hidden="true"
       />
       <span
-        class="cal-hour-label"
+        class="cal-guide-label"
         style={{ bottom }}
         role="img"
         aria-label={`${label} usage guide`}

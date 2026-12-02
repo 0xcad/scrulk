@@ -181,7 +181,7 @@ export function Gateway() {
         <p class="scrulk-card-copy">
           {settings.initialWaitingSeconds === 0
             ? "You are about to enter a tracked site. Choose how much time you want to spend before continuing."
-            : "You are about to enter a tracked site. To give you clarity on this decision, you'll have to wait first."}
+            : "You are about to enter a tracked site. You were the one who installed this browser extension, are you sure you want to continue?"}
         </p>
         <div class="scrulk-card-actions">
           <button type="button" class="primary" onClick={() => void sendCommand({ type: "access:declineWaiting" })}>no thanks, I'll go back</button>

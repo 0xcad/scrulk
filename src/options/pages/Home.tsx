@@ -177,6 +177,19 @@ export function Home() {
         <p class="streak-today">{usageStreak}-day tracked-site usage streak</p>
       )}
       <h2 class="scrulk-section-title dashboard-section-title">Summary</h2>
+      <div class="summary-card summary-timeframes" role="group" aria-label="Summary timeframe">
+        {SUMMARY_TIMEFRAMES.map((timeframe) => (
+          <button
+            key={timeframe}
+            type="button"
+            class="summary-timeframe"
+            aria-pressed={timeframe === activeSummaryTimeframe}
+            onClick={() => setSummaryTimeframe(timeframe)}
+          >
+            {timeframe}
+          </button>
+        ))}
+      </div>
       <div class="summary-cards">
         <article class="summary-card days-with-scrulk-card">
           <h3>Days with Scroll Unlock</h3>
@@ -204,19 +217,6 @@ export function Home() {
               timeframe={activeSummaryTimeframe}
             />
           )}
-          <div class="summary-timeframes" aria-label="Average timeframe">
-            {SUMMARY_TIMEFRAMES.map((timeframe) => (
-              <button
-                key={timeframe}
-                type="button"
-                class="summary-timeframe"
-                aria-pressed={timeframe === activeSummaryTimeframe}
-                onClick={() => setSummaryTimeframe(timeframe)}
-              >
-                {timeframe}
-              </button>
-            ))}
-          </div>
         </article>
       </div>
 

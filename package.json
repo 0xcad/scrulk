@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "build:firefox": "tsc --noEmit && BROWSER=firefox vite build",
     "build:firefox-debug": "tsc --noEmit && BROWSER=firefox SCRULK_DEBUG=1 vite build",
+    "build:watch": "BROWSER=firefox vite build --watch --minify false",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

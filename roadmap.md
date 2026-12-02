@@ -70,21 +70,12 @@ consider: is there a way to view a computer's full resolution/size? does wayland
 another idea:
 * limit clicks in addition to time. or, as the user approaches a breaktime limit, you should also bottleneck how many clicks they get to slow them down
 
-Calendar probably needs more horizontal screen real estate, current look should only be on narrower screens...
-
-==
-
-
 * idea: dropdown caret on right of I'm done with tracked sites button to stop for 24 / 36 hrs?
- * idea: put a stop for 24 / 36 hrs button on the survey?
 
 ==
 
 *wonderful* idea: A DNS, MITM proxy (with trusted root certificate) that just loads scroll unlock whenever you use it. must run a server then to store data in the backend. instead of browser extension pages, something like `scroll-unlock.local` could be used? or, best user-experience, the extension communicates with the locally running server. extension settings modify the server settings. if we get connection to the server (heartbeat), hide all shadow DOM and just let DNS injection handle everything.
 * Value: If I want to get around this, i can just open a different browser, open a private browsing window, and I'm stopped. i never fuck with my DNS settings. Editing my hosts file is super inconvenient. Also, you can get it on multiple devices in sync for cheap
-
-Idea:
-* Show a waiting cursor instead of not-allowed on the "continue" button. a waiting cursor on the waiting page?
 
 idea: increase unpredictability by randomly replacing clicked links with a camera popup and a question challenge?
 * increase unpredictability by making the allowed time random +/- 1 min? so user doesn't know when they'll stop
@@ -98,12 +89,6 @@ idea: a way to share your calendar view on a webserver, as an embed/iframe (work
     * make a monorepo for both server + extension
     * users should ofc be able to set their own custom css for the widget, too. they can also choose what server they send their info to, for self-hosting purposes.
     * can customize their widget / what data they send. so it's either a 7d view of tracked usage, or a 30d view. 
-
-dynamic scale for the calendar grid. so instead of doing only every 1h, make scale options for 15 min, 30 min, and 1hr, add rules on which scale option to pick, and when to hide them (if tracked or total time obscure them)
-* on calendar, arrow keys should move left/right a day
-
-make everything the same width as the "waiting" tab. then make the .cal-bottom actually be in line with the calendar, on the left, as a vertical grid of .day-drawer and .month-stats. also, make it so that .cal-bottom is an aside, not .day-drawer
-* at the very least, the nav shouldn't move around. so the waiting tab can be wide, but again, nav shouldn't move.
 
 re browser resizability: consider having a flag to turn this feature off (great for tiling window managers, less so for, say, a mac computer). say so in the "resize this window" dialogue, and put a link to the setting...
 

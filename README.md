@@ -17,9 +17,13 @@ npm run check    # lint, tests, Chrome build, Firefox debug build
 ## Load the extension
 
 **Firefox** (115+):
-1. `npm run build:firefox`
+1. Run `npm run build:watch` and leave it running while you edit.
 2. Open `about:debugging#/runtime/this-firefox`
 3. *Load Temporary Add-on…* → select `dist/manifest.json`
+
+After each rebuild, click **Reload** next to Scroll Unlock in `about:debugging`.
+Refresh the tab you’re testing after changing the content script. The watcher
+skips type checking and minification. Run `npm run build:firefox` for a full build.
 
 **Chrome / Chromium**:
 1. `npm run build`

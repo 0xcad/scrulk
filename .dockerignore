@@ -1,0 +1,9 @@
+**
+!server/
+!server/package.json
+!server/main.js
+!server/share-server.js
+!widget/
+!widget/package.json
+!widget/widget-v1.js
+!widget/widget-v1.css

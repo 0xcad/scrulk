@@ -1,0 +1,14 @@
+{
+  "name": "@scrulk/widget",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./widget-v1.d.ts",
+      "default": "./widget-v1.js"
+    },
+    "./widget-v1.js": "./widget-v1.js",
+    "./widget-v1.css": "./widget-v1.css"
+  }
+}

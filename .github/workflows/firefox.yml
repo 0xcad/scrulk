@@ -1,0 +1,33 @@
+name: Build Firefox extension
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "extension-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      SCRULK_SHARE_SERVER: ${{ vars.SCRULK_SHARE_SERVER }}
+      SCRULK_WIDGET_ASSETS: ${{ vars.SCRULK_WIDGET_ASSETS }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:firefox
+      - name: Create ZIP for Firefox Add-ons
+        working-directory: extension/dist
+        run: zip -qr ../../scroll-unlock-firefox.zip .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scroll-unlock-firefox
+          path: scroll-unlock-firefox.zip
+          if-no-files-found: error

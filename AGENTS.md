@@ -16,8 +16,9 @@ Use npm; `package-lock.json` is the only dependency lockfile.
 
 ```sh
 npm install
-npm run check                 # lint, tests, Chrome build, Firefox debug build
+npm run check                 # extension checks and share server tests
 npm run dev
+npm run dev:server            # local share API
 npm run build
 npm run build:firefox
 npm run build:firefox-debug   # includes the dashboard Debug tab
@@ -25,23 +26,26 @@ npm run build:firefox-debug   # includes the dashboard Debug tab
 
 ## Where to start
 
-- `src/background/index.ts`: service-worker entrypoint and synchronous browser
+- `extension/src/background/index.ts`: service-worker entrypoint and synchronous browser
   event registration.
-- `src/content/index.tsx` and `src/content/Root.tsx`: universal content-script
+- `extension/src/content/index.tsx` and `extension/src/content/Root.tsx`: universal content-script
   bootstrap and feature composition.
-- `src/features/access-flow/`: waiting, allowances, breaks, challenges,
+- `extension/src/features/access-flow/`: waiting, allowances, breaks, challenges,
   gateway interception, and their content UI.
-- `src/features/tracking/`: tracked/all-sites segments, checkpoints, rollover,
+- `extension/src/features/tracking/`: tracked/all-sites segments, checkpoints, rollover,
   alarms, and the usage clock.
-- `src/features/camera/`: camera model, typed WebRTC protocol, helper page,
+- `extension/src/features/camera/`: camera model, typed WebRTC protocol, helper page,
   background lifecycle, and overlay.
-- `src/features/peek/`: framing rule, preview overlay, and link lock.
-- `src/shared/dayState.ts`: persisted wake-day state, defaults, phases, and
+- `extension/src/features/peek/`: framing rule, preview overlay, and link lock.
+- `extension/src/shared/dayState.ts`: persisted wake-day state, defaults, phases, and
   derived-time helpers.
-- `src/shared/settings.ts`: settings, defaults, and ownership classification.
-- `src/shared/storage.ts`: the only direct `browser.storage.local` access.
-- `src/shared/messages.ts`: typed UI/content-to-background commands.
-- `manifest.config.ts`: authoritative permissions and extension entrypoints.
+- `extension/src/shared/settings.ts`: settings, defaults, and ownership classification.
+- `extension/src/shared/storage.ts`: the only direct `browser.storage.local` access.
+- `extension/src/shared/messages.ts`: typed UI/content-to-background commands.
+- `extension/manifest.config.ts`: authoritative permissions and extension entrypoints.
+
+The share feature lives in `extension/src/features/share/`, the public widget
+renderer in `widget/`, and the SQLite-backed publish API in `server/`.
 
 Tests live beside the behavior they cover. Prefer opening the relevant feature
 directory and its composition entrypoint instead of searching every surface.

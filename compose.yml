@@ -1,0 +1,16 @@
+services:
+  share:
+    image: ${SCRULK_SERVER_IMAGE:-scrulk-share:local}
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      WIDGET_TTL_DAYS: "${WIDGET_TTL_DAYS:-45}"
+    ports:
+      - "127.0.0.1:${SCRULK_SERVER_PORT:-8787}:8787"
+    volumes:
+      - share-data:/data
+    restart: unless-stopped
+
+volumes:
+  share-data:

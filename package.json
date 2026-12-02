@@ -1,42 +1,29 @@
 {
   "name": "scrulk",
-  "version": "0.1.0",
   "private": true,
+  "version": "0.1.0",
   "license": "GPL-3.0-only",
-  "description": "Scroll Unlock — a friction-adding browser extension for tracked websites",
-  "type": "module",
+  "workspaces": [
+    "extension",
+    "server",
+    "widget"
+  ],
   "scripts": {
-    "check": "npm run lint && npm test && npm run build && npm run build:firefox-debug",
-    "dev": "vite",
-    "dev:firefox": "BROWSER=firefox vite",
-    "build": "tsc --noEmit && vite build",
-    "build:firefox": "tsc --noEmit && BROWSER=firefox vite build",
-    "build:firefox-debug": "tsc --noEmit && BROWSER=firefox SCRULK_DEBUG=1 vite build",
-    "build:watch": "BROWSER=firefox vite build --watch --minify false",
-    "lint": "eslint .",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "test:watch": "vitest"
-  },
-  "dependencies": {
-    "@dgmjs/core": "1.5.5",
-    "@dgmjs/react": "1.5.2",
-    "@tiptap/core": "^2.27.2",
-    "idb": "^8.0.3",
-    "preact": "^10.22.0",
-    "webextension-polyfill": "^0.12.0"
+    "check": "npm run check -w @scrulk/extension && npm test -w @scrulk/server",
+    "dev": "npm run dev -w @scrulk/extension",
+    "dev:firefox": "npm run dev:firefox -w @scrulk/extension",
+    "build": "npm run build -w @scrulk/extension",
+    "build:firefox": "npm run build:firefox -w @scrulk/extension",
+    "build:firefox-debug": "npm run build:firefox-debug -w @scrulk/extension",
+    "build:watch": "npm run build:watch -w @scrulk/extension",
+    "lint": "npm run lint -w @scrulk/extension",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck -w @scrulk/extension",
+    "test:watch": "npm run test:watch -w @scrulk/extension",
+    "dev:server": "npm run dev -w @scrulk/server",
+    "dev:all": "mprocs \"npm run dev:server\" \"npm run build:watch\""
   },
   "devDependencies": {
-    "@crxjs/vite-plugin": "^2.0.0-beta.25",
-    "@preact/preset-vite": "^2.9.0",
-    "@types/chrome": "^0.0.270",
-    "@types/node": "^25.6.2",
-    "@types/webextension-polyfill": "^0.12.1",
-    "@typescript-eslint/eslint-plugin": "^8.67.0",
-    "@typescript-eslint/parser": "^8.67.0",
-    "eslint": "^10.8.1",
-    "typescript": "^5.5.0",
-    "vite": "^5.4.0",
-    "vitest": "^2.0.0"
+    "mprocs": "^0.9.6"
   }
 }

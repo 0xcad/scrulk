@@ -439,6 +439,21 @@ dl dd small {
   gap: 12px;
 }
 
+.tracked-day-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tracked-day-cards .trend {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.tracked-day-cards article > div {
+  margin-top: 10px;
+}
+
 .summary-card {
   border: 1px solid var(--border);
   padding: 16px;
@@ -854,7 +869,6 @@ dl dd small {
 
 .day-drawer .trend {
   margin-left: 6px;
-  opacity: 0.6;
 }
 
 .trend .avg-arrow {
@@ -867,6 +881,11 @@ dl dd small {
 .month-stats .trend {
   display: block;
   margin-left: 0;
+}
+
+.day-drawer .trend,
+.month-stats .trend,
+.tracked-day-cards .trend {
   opacity: 0.6;
 }
 

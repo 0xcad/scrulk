@@ -13,6 +13,7 @@ export interface Settings {
   wakeUpTime: string;
   initialWaitingSeconds: number;
   repeatWaitingSeconds: number;
+  heavyDayMinutes: number;
   tabLimit: number;
   peekEnabled: boolean;
   peekBlocklistPatterns: string[];
@@ -41,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wakeUpTime: "07:00",
   initialWaitingSeconds: 5 * 60,
   repeatWaitingSeconds: 60,
+  heavyDayMinutes: 60,
   tabLimit: 3,
   peekEnabled: true,
   peekBlocklistPatterns: [],
@@ -70,6 +72,7 @@ export const SETTINGS_SCOPES = {
   wakeUpTime: "settings",
   initialWaitingSeconds: "settings",
   repeatWaitingSeconds: "settings",
+  heavyDayMinutes: "settings",
   tabLimit: "settings",
   peekEnabled: "settings",
   peekBlocklistPatterns: "settings",

@@ -40,6 +40,12 @@ export function Settings() {
       </section>
 
       <section>
+        <h2 class="scrulk-section-title dashboard-section-title">Heavy days</h2>
+        <p>A wake-day counts as heavy when tracked time reaches this threshold.</p>
+        <NumberField field="heavyDayMinutes" label="Heavy day threshold (minutes)" min={1} max={1440} />
+      </section>
+
+      <section>
         <h2 class="scrulk-section-title dashboard-section-title">Tab limit</h2>
         <p>
           You can only open this many tabs of tracked websites at once.

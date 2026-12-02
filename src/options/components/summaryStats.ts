@@ -2,12 +2,13 @@ import type { DayRecord } from "../../shared/history";
 import type { AverageDirection } from "./AverageArrow";
 import { percentageDifference } from "./usageTrends";
 
-export type SummaryTimeframe = "1d" | "7d" | "30d" | "all";
+export type SummaryTimeframe = "1d" | "7d" | "30d" | "90d" | "all";
 
 export const SUMMARY_TIMEFRAMES: readonly SummaryTimeframe[] = [
   "1d",
   "7d",
   "30d",
+  "90d",
   "all",
 ];
 
@@ -54,7 +55,7 @@ export function summaryUsage(
   const allSitesStart = earliestDate(
     days.filter((day) => day.allSitesMs !== undefined),
   );
-  const ranges = periodRanges(currentDate, timeframe);
+  const ranges = periodRanges(currentDay, timeframe);
 
   return {
     tracked: metricForRanges(
@@ -142,10 +143,9 @@ function averageForRange(
 }
 
 function periodRanges(
-  currentDate: string,
+  end: number,
   timeframe: SummaryTimeframe,
 ): PeriodRanges {
-  const end = dayNumber(currentDate);
   if (timeframe === "all") {
     return {
       current: { start: Number.NEGATIVE_INFINITY, end },
@@ -191,4 +191,38 @@ function parseDateKey(date: string): {
 } {
   const [year, month, day] = date.split("-").map(Number);
   return { year: year ?? 0, month: month ?? 1, day: day ?? 1 };
+}
+
+export function trackedDayStats(
+  days: DayRecord[],
+  currentDate: string,
+  timeframe: SummaryTimeframe,
+  thresholdMinutes: number,
+) {
+  const ranges = periodRanges(dayNumber(currentDate) - 1, timeframe);
+  const firstDate = earliestDate(days);
+  const first = firstDate ? dayNumber(firstDate) : Infinity;
+
+  function summarize(range: DayRange) {
+    const count = Math.max(0, range.end - Math.max(first, range.start) + 1);
+    const active = days.filter(day => {
+      const date = dayNumber(day.date);
+      return date >= range.start && date <= range.end && day.totalMs > 0;
+    }).map(day => day.totalMs).sort((a, b) => a - b);
+    const heavy = active.filter(ms => ms >= thresholdMinutes * 60_000);
+    const lower = active[Math.floor((active.length - 1) / 2)];
+    const upper = active[Math.floor(active.length / 2)];
+    return {
+      count,
+      active: active.length,
+      median: lower === undefined || upper === undefined ? null : (lower + upper) / 2,
+      heavy: heavy.length,
+      heavyAverage: heavy.length ? heavy.reduce((sum, ms) => sum + ms, 0) / heavy.length : null,
+    };
+  }
+
+  return {
+    current: summarize(ranges.current),
+    previous: ranges.previous && first <= ranges.previous.start ? summarize(ranges.previous) : null,
+  };
 }

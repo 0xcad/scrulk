@@ -14,6 +14,7 @@ import {
   type AverageDirection,
   shouldShowAveragePercentage,
 } from "../components/AverageArrow";
+import { TrackedDayCards } from "../components/TrackedDayCards";
 import { CalendarPanel } from "../components/CalendarPanel";
 import { percentageDifference } from "../components/usageTrends";
 import {
@@ -218,6 +219,9 @@ export function Home() {
           </div>
         </article>
       </div>
+
+      <TrackedDayCards days={days} currentDate={currentDate} timeframe={activeSummaryTimeframe}
+        thresholdMinutes={settings.heavyDayMinutes} />
 
       <h2 class="scrulk-section-title dashboard-section-title">Calendar</h2>
       <CalendarPanel

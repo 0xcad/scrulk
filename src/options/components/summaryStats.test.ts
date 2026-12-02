@@ -4,6 +4,7 @@ import {
   daysWithScrulk,
   defaultSummaryTimeframe,
   summaryUsage,
+  trackedDayStats,
 } from "./summaryStats";
 
 function day(date: string, totalMs: number, allSitesMs?: number): DayRecord {
@@ -78,5 +79,29 @@ describe("summary stats", () => {
     expect(result.tracked.averageMs).toBe(100);
     expect(result.tracked.previousAverageMs).toBeNull();
     expect(result.tracked.direction).toBeNull();
+  });
+});
+
+describe("tracked day cards", () => {
+  it("uses completed wake-days and includes the threshold in both periods", () => {
+    const minute = 60_000;
+    const days = [
+      day("2026-10-31", 100 * minute),
+      day("2026-11-07", 20 * minute),
+      day("2026-11-08", 40 * minute),
+      day("2026-11-09", 80 * minute),
+      day("2026-11-14", 200 * minute),
+    ];
+    const stats = trackedDayStats(days, "2026-11-14", "7d", 40);
+    expect(stats.current).toEqual({
+      count: 7, active: 3, median: 40 * minute, heavy: 2, heavyAverage: 60 * minute,
+    });
+    expect(stats.previous?.heavyAverage).toBe(100 * minute);
+    expect(trackedDayStats(days, "2026-11-14", "1d", 40).current).toEqual({
+      count: 1, active: 0, median: null, heavy: 0, heavyAverage: null,
+    });
+    expect(trackedDayStats(days, "2026-11-14", "all", 90).current.median).toBe(60 * minute);
+    expect(trackedDayStats(days, "2026-11-14", "all", 90).previous).toBeNull();
+    expect(trackedDayStats(days.slice(1), "2026-11-14", "7d", 40).previous).toBeNull();
   });
 });

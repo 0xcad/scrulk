@@ -3,6 +3,7 @@ export type AverageDirection = "up" | "down";
 interface Props {
   direction: AverageDirection;
   percentage: number;
+  alwaysShowPercentage?: boolean;
   title?: string;
   ariaLabel?: string;
 }
@@ -14,9 +15,9 @@ export function shouldShowAveragePercentage(
   return direction === "up" || percentage < 90;
 }
 
-export function AverageArrow({ direction, percentage, title, ariaLabel }: Props) {
+export function AverageArrow({ direction, percentage, alwaysShowPercentage, title, ariaLabel }: Props) {
   const percentageLabel = `${percentage.toFixed(1)}%`;
-  const showPercentage = shouldShowAveragePercentage(direction, percentage);
+  const showPercentage = alwaysShowPercentage || shouldShowAveragePercentage(direction, percentage);
   const defaultAriaLabel = showPercentage
     ? `${percentageLabel} ${direction === "up" ? "higher" : "lower"}`
     : "lower";

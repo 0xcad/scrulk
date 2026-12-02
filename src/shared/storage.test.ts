@@ -8,6 +8,8 @@ describe("storage normalization", () => {
       .toBe("06:30");
     expect(normalizeSettings(undefined).trackedSites).toEqual([]);
     expect(normalizeSettings(undefined).ignoredSites).toEqual([]);
+    expect(normalizeSettings({ wakeUpHour: 6 }).heavyDayMinutes).toBe(60);
+    expect(normalizeSettings({ heavyDayMinutes: 45 }).heavyDayMinutes).toBe(45);
     expect(normalizeSettings(undefined).initialWaitingSeconds).toBe(300);
     expect(normalizeSettings(undefined).repeatWaitingSeconds).toBe(60);
     expect(normalizeSettings(undefined).peekBlocklistPatterns).toEqual([]);

@@ -225,6 +225,15 @@ label.row small {
   cursor: pointer;
 }
 
+.focus-session summary[draggable="true"] {
+  cursor: grab;
+}
+
+.focus-session-drop-target {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+
 .focus-session-name {
   margin-right: 10px;
   margin-left: 6px;

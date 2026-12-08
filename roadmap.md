@@ -63,6 +63,13 @@ Also: "Focus mode".
 
 consider: is there a way to view a computer's full resolution/size? does wayland let your browser do this? if so, require scroll unlock waiting tab to be full screened, essentially, in order to load(?) -prevents you from doing something else on your computer / leaving it focused, but reading something else
 
+
+idea: a way to share your calendar view on a webserver, as an embed/iframe (works easy with DNS). it's like github's green squares, and it's public accountability
+    * requires a server. could give each user a uuid they can reroll (or set), and I only save uuid's on my server that have at least a few days of usage...
+    * make a monorepo for both server + extension
+    * users should ofc be able to set their own custom css for the widget, too. they can also choose what server they send their info to, for self-hosting purposes.
+    * can customize their widget / what data they send. so it's either a 7d view of tracked usage, or a 30d view. 
+
 ## TODO:
 
 * need to change icons ofc
@@ -83,12 +90,6 @@ idea: increase unpredictability by randomly replacing clicked links with a camer
 add a secondary colored fullscreen button for peek previews
 
 TODO: focus mode timer flashes on load
-
-idea: a way to share your calendar view on a webserver, as an embed/iframe (works easy with DNS). it's like github's green squares, and it's public accountability
-    * requires a server. could give each user a uuid they can reroll (or set), and I only save uuid's on my server that have at least a few days of usage...
-    * make a monorepo for both server + extension
-    * users should ofc be able to set their own custom css for the widget, too. they can also choose what server they send their info to, for self-hosting purposes.
-    * can customize their widget / what data they send. so it's either a 7d view of tracked usage, or a 30d view. 
 
 re browser resizability: consider having a flag to turn this feature off (great for tiling window managers, less so for, say, a mac computer). say so in the "resize this window" dialogue, and put a link to the setting...
 

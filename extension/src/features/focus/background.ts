@@ -1,7 +1,7 @@
 import browser from "webextension-polyfill";
 import { hostnameOf, isTracked } from "../../shared/domain";
-import type {
-  FocusClosingAction, FocusSession, FocusTabSnapshot,
+import {
+  focusSessionName, type FocusClosingAction, type FocusSession, type FocusTabSnapshot,
 } from "../../shared/focusSessions";
 import { getFocusSessions, getSettings, setFocusSessions } from "../../shared/storage";
 
@@ -207,9 +207,9 @@ function restorableUrl(url: string): string | undefined {
 async function createTabFromSnapshot(
   windowId: number,
   snapshot: FocusTabSnapshot,
-  index?: number,
+  { index, preserveUrl = false }: { index?: number; preserveUrl?: boolean } = {},
 ): Promise<browser.Tabs.Tab> {
-  const url = restorableUrl(snapshot.url);
+  const url = preserveUrl && !isNewTabUrl(snapshot.url) ? snapshot.url : restorableUrl(snapshot.url);
   const options = { windowId, index, active: false, pinned: snapshot.pinned, url };
   // Firefox can create an unloaded tab with its saved title. Chrome can
   // discard a tab once it exists.
@@ -218,8 +218,10 @@ async function createTabFromSnapshot(
       .catch(() => null);
     if (unloaded) return unloaded;
   }
-  const tab = await browser.tabs.create(options)
-    .catch(() => browser.tabs.create({ ...options, url: undefined }));
+  const tab = await browser.tabs.create(options).catch((error: unknown) => {
+    if (preserveUrl) throw error;
+    return browser.tabs.create({ ...options, url: undefined });
+  });
   if (url && tab.id !== undefined) await browser.tabs.discard(tab.id).catch(() => undefined);
   return tab;
 }
@@ -252,7 +254,7 @@ async function createWindowFromSnapshots(
     await browser.tabs.update(initialTab.id, { pinned: true });
   }
   for (const [index, snapshot] of snapshots.entries()) {
-    if (index !== selectedIndex) await createTabFromSnapshot(window.id, snapshot, index);
+    if (index !== selectedIndex) await createTabFromSnapshot(window.id, snapshot, { index });
   }
   return browser.windows.get(window.id, { populate: true });
 }
@@ -437,6 +439,85 @@ export async function renameFocus(sessionId: string, name: string | null): Promi
   });
 }
 
+export async function mergeFocus(sourceId: string, destinationId: string): Promise<boolean> {
+  if (sourceId === destinationId) return false;
+  const { sessions } = await getFocusSessions();
+  const source = sessions.find((session) => session.id === sourceId);
+  const destinationIndex = sessions.findIndex((session) => session.id === destinationId);
+  const destination = sessions[destinationIndex];
+  if (!source || !destination || source.closingAction !== null || destination.closingAction !== null) {
+    return false;
+  }
+  if (source.status === "active" && destination.status === "active") return false;
+
+  const live = source.status === "active" ? source : destination;
+  const windowId = live.status === "active" ? live.runtimeWindowId : null;
+  if (live.status === "active" && windowId === null) return false;
+
+  const tabs = [...destination.tabs, ...source.tabs];
+  const selected = tabs.find((tab) => tab.active) ?? tabs[0];
+  const merged: FocusSession = {
+    ...destination,
+    name: focusSessionName(destination, destinationIndex),
+    status: live.status,
+    runtimeWindowId: windowId,
+    // A native closed-window entry only contains the tabs from before the merge.
+    browserSessionId: null,
+    tabs: tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned))
+      .map((tab, index) => ({ ...tab, index, active: tab === selected, runtimeTabId: null })),
+    stashedTabs: [...destination.stashedTabs, ...source.stashedTabs],
+    regularWindows: live.regularWindows,
+    updatedAt: Date.now(),
+  };
+
+  const addedTabIds: number[] = [];
+  try {
+    if (windowId !== null) {
+      const saved = live === source ? destination : source;
+      const { trackedSites } = await getSettings();
+      const currentTabs = await browser.tabs.query({ windowId });
+      if (currentTabs.length === 0) return false;
+      let tabCount = currentTabs.length;
+      let pinnedCount = currentTabs.filter((tab) => tab.pinned).length;
+      const priorById = new Map(live.tabs.map((tab) => [tab.runtimeTabId, tab]));
+      for (const tab of saved.tabs) {
+        const host = hostnameOf(tab.url);
+        if (host !== null && isTracked(host, trackedSites)) {
+          merged.stashedTabs.push({ ...tab, active: false, runtimeTabId: null });
+          continue;
+        }
+        const index = tab.pinned ? pinnedCount : tabCount;
+        const added = await createTabFromSnapshot(windowId, tab, { index, preserveUrl: true });
+        if (added.id === undefined) throw new Error("The browser did not return a tab ID");
+        addedTabIds.push(added.id);
+        priorById.set(added.id, tab);
+        tabCount++;
+        if (tab.pinned) pinnedCount++;
+      }
+      const mergedTabs = await browser.tabs.query({ windowId });
+      const mergedTabIds = new Set(mergedTabs.map((tab) => tab.id));
+      if (mergedTabs.length === 0 || addedTabIds.some((id) => !mergedTabIds.has(id))) {
+        throw new Error("Tabs closed while merging focus windows");
+      }
+      merged.tabs = mergedTabs.sort((a, b) => a.index - b.index)
+        .map((tab) => snapshotTab(tab, priorById.get(tab.id ?? null)));
+    }
+    await setFocusSessions({
+      sessions: sessions.filter((session) => session.id !== sourceId)
+        .map((session) => session.id === destinationId ? merged : session),
+    });
+  } catch (error) {
+    if (addedTabIds.length > 0) await browser.tabs.remove(addedTabIds).catch(() => undefined);
+    throw error;
+  }
+
+  if (windowId !== null) {
+    if (live === source) await attachFirefoxWindowValue(windowId, destinationId);
+    await syncFocusBlockRule();
+  }
+  return true;
+}
+
 export async function openFocusTabOutside(sessionId: string, tabId: string): Promise<void> {
   const state = await getFocusSessions();
   const session = state.sessions.find((candidate) => candidate.id === sessionId);
@@ -503,13 +584,16 @@ export async function handleFocusWindowRemoved(windowId: number): Promise<void> 
   if (session) await finishFocus(session, session.closingAction ?? "pausing", true);
 }
 
+function isNewTabUrl(url: string | undefined): boolean {
+  return url === "about:newtab" || url === "about:home" ||
+    url === "chrome://newtab/" || url === "chrome://new-tab-page/";
+}
+
 function newTabPlaceholderId(window: browser.Windows.Window): number | undefined {
   const tab = window.tabs?.[0];
   if (window.tabs?.length !== 1 || !tab || tab.pinned) return undefined;
   const url = tab.pendingUrl ?? tab.url;
-  return url === "about:blank" || url === "about:newtab" || url === "about:home" ||
-    url === "chrome://newtab/" ||
-    url === "chrome://new-tab-page/" ? tab.id : undefined;
+  return url === "about:blank" || isNewTabUrl(url) ? tab.id : undefined;
 }
 
 export async function handleFocusWindowCreated(windowId: number): Promise<void> {

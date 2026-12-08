@@ -271,10 +271,19 @@ export function Share() {
         </form>
         {state.credentials && (
           <div class="share-controls share-credentials">
-            <label class="share-field">
-              <span>Private write token</span>
-              <input type={showToken ? "text" : "password"} readOnly value={state.credentials.token} />
-            </label>
+            <div class="share-field">
+              <label for="share-write-token">Private write token</label>
+              <input
+                id="share-write-token"
+                aria-describedby="share-write-token-help"
+                type={showToken ? "text" : "password"}
+                readOnly
+                value={state.credentials.token}
+              />
+              <small id="share-write-token-help">
+                Scroll Unlock uses this secret to publish, update, or remove your widget. Keep it private.
+              </small>
+            </div>
             <div class="share-actions">
               <button type="button" onClick={() => setShowToken((shown) => !shown)}>
                 {showToken ? "Hide token" : "Show token"}

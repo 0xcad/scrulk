@@ -40,6 +40,10 @@ export interface FocusSessionsState {
 
 export const DEFAULT_FOCUS_SESSIONS: FocusSessionsState = { sessions: [] };
 
+export function focusSessionName(session: FocusSession, index: number): string {
+  return session.name ?? `Focus window ${index + 1}`;
+}
+
 export function normalizeFocusSessions(raw: unknown): FocusSessionsState {
   if (raw === null || typeof raw !== "object") return DEFAULT_FOCUS_SESSIONS;
   const sessions = (raw as { sessions?: unknown }).sessions;

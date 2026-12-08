@@ -31,6 +31,7 @@ export type Message =
   | { type: "focus:resume"; sessionId: string }
   | { type: "focus:delete"; sessionId: string }
   | { type: "focus:rename"; sessionId: string; name: string | null }
+  | { type: "focus:merge"; sourceId: string; destinationId: string }
   | { type: "focus:openTabOutside"; sessionId: string; tabId: string }
   | { type: "focus:getContext" }
   | { type: "survey:submit"; date: string; notes: string }

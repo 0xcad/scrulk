@@ -34,6 +34,7 @@ import { reduceAccessFlow } from "../features/access-flow/transitions";
 import {
   deleteFocus,
   endFocus,
+  mergeFocus,
   openFocusTabOutside,
   renameFocus,
   resumeFocus,
@@ -81,6 +82,7 @@ const COMMAND_HANDLERS = {
   "focus:resume": (message) => withRecompute(() => resumeFocus(message.sessionId)),
   "focus:delete": (message) => withRecompute(() => deleteFocus(message.sessionId)),
   "focus:rename": (message) => renameFocus(message.sessionId, message.name),
+  "focus:merge": (message) => mergeFocus(message.sourceId, message.destinationId),
   "focus:openTabOutside": (message) =>
     openFocusTabOutside(message.sessionId, message.tabId),
   "focus:getContext": (_message, sender) => isFocusWindow(sender.tab?.windowId),

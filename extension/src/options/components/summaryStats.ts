@@ -35,13 +35,17 @@ export function daysWithScrulk(
   return Math.max(0, dayNumber(currentDate) - dayNumber(firstDate) + 1);
 }
 
-export function defaultSummaryTimeframe(
-  days: DayRecord[],
-  currentDate: string,
-): SummaryTimeframe {
-  const recordedDays = daysWithScrulk(days, currentDate);
-  if (recordedDays >= 30) return "30d";
-  if (recordedDays >= 7) return "7d";
+export function isSummaryTimeframeAvailable(
+  timeframe: SummaryTimeframe,
+  recordedDays: number,
+): boolean {
+  return timeframe === "1d" || timeframe === "all" ||
+    recordedDays >= Number.parseInt(timeframe, 10);
+}
+
+export function defaultSummaryTimeframe(recordedDays: number): SummaryTimeframe {
+  if (isSummaryTimeframeAvailable("30d", recordedDays)) return "30d";
+  if (isSummaryTimeframeAvailable("7d", recordedDays)) return "7d";
   return "1d";
 }
 

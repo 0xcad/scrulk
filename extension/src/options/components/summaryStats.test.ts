@@ -3,6 +3,7 @@ import type { DayRecord } from "../../shared/history";
 import {
   daysWithScrulk,
   defaultSummaryTimeframe,
+  isSummaryTimeframeAvailable,
   summaryUsage,
   trackedDayStats,
 } from "./summaryStats";
@@ -25,13 +26,25 @@ describe("summary stats", () => {
     expect(daysWithScrulk([], "2026-11-03")).toBe(0);
   });
 
-  it("chooses the largest fixed timeframe supported by the history span", () => {
-    expect(defaultSummaryTimeframe([day("2026-10-16", 1)], "2026-11-14"))
-      .toBe("30d");
-    expect(defaultSummaryTimeframe([day("2026-11-08", 1)], "2026-11-14"))
-      .toBe("7d");
-    expect(defaultSummaryTimeframe([day("2026-11-09", 1)], "2026-11-14"))
-      .toBe("1d");
+  it.each([
+    ["7d", 7],
+    ["30d", 30],
+    ["90d", 90],
+  ] as const)("requires %s of history to select that timeframe", (timeframe, minimumDays) => {
+    expect(isSummaryTimeframeAvailable(timeframe, minimumDays - 1)).toBe(false);
+    expect(isSummaryTimeframeAvailable(timeframe, minimumDays)).toBe(true);
+  });
+
+  it("always allows the 1d and all timeframes", () => {
+    expect(isSummaryTimeframeAvailable("1d", 0)).toBe(true);
+    expect(isSummaryTimeframeAvailable("all", 0)).toBe(true);
+  });
+
+  it("defaults to 30d, 7d, or 1d based on the history span", () => {
+    expect(defaultSummaryTimeframe(90)).toBe("30d");
+    expect(defaultSummaryTimeframe(30)).toBe("30d");
+    expect(defaultSummaryTimeframe(7)).toBe("7d");
+    expect(defaultSummaryTimeframe(6)).toBe("1d");
   });
 
   it("includes zero-use calendar days and compares equal prior periods", () => {

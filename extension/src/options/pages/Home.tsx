@@ -20,6 +20,7 @@ import { percentageDifference } from "../components/usageTrends";
 import {
   daysWithScrulk,
   defaultSummaryTimeframe,
+  isSummaryTimeframeAvailable,
   SUMMARY_TIMEFRAMES,
   summaryUsage,
   type SummaryMetric,
@@ -86,8 +87,11 @@ export function Home() {
     ...days.filter((day) => day.date !== currentDate),
     liveCurrent,
   ].sort((a, b) => a.date.localeCompare(b.date));
-  const activeSummaryTimeframe = summaryTimeframe ??
-    defaultSummaryTimeframe(days, currentDate);
+  const recordedDays = daysWithScrulk(days, currentDate);
+  const activeSummaryTimeframe = summaryTimeframe &&
+      isSummaryTimeframeAvailable(summaryTimeframe, recordedDays)
+    ? summaryTimeframe
+    : defaultSummaryTimeframe(recordedDays);
   const summary = summaryUsage(
     displayDays,
     currentDate,
@@ -178,22 +182,27 @@ export function Home() {
       )}
       <h2 class="scrulk-section-title dashboard-section-title">Summary</h2>
       <div class="summary-card summary-timeframes" role="group" aria-label="Summary timeframe">
-        {SUMMARY_TIMEFRAMES.map((timeframe) => (
-          <button
-            key={timeframe}
-            type="button"
-            class="summary-timeframe"
-            aria-pressed={timeframe === activeSummaryTimeframe}
-            onClick={() => setSummaryTimeframe(timeframe)}
-          >
-            {timeframe}
-          </button>
-        ))}
+        {SUMMARY_TIMEFRAMES.map((timeframe) => {
+          const disabled = !isSummaryTimeframeAvailable(timeframe, recordedDays);
+          return (
+            <button
+              key={timeframe}
+              type="button"
+              class="summary-timeframe"
+              aria-pressed={timeframe === activeSummaryTimeframe}
+              disabled={disabled}
+              title={disabled ? "not enough data yet" : undefined}
+              onClick={() => setSummaryTimeframe(timeframe)}
+            >
+              {timeframe}
+            </button>
+          );
+        })}
       </div>
       <div class="summary-cards">
         <article class="summary-card days-with-scrulk-card">
           <h3>Days with Scroll Unlock</h3>
-          <strong>{daysWithScrulk(days, currentDate)}</strong>
+          <strong>{recordedDays}</strong>
           <small
             title="How long the extension has been enabled since it was last loaded/installed. Disabling the extension resets this count."
           >

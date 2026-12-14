@@ -42,14 +42,22 @@ describe("percentageDifference", () => {
 });
 
 describe("shouldShowAveragePercentage", () => {
-  it("always shows upward percentages", () => {
+  it("shows upward percentages through 1000 percent", () => {
     expect(shouldShowAveragePercentage("up", 190)).toBe(true);
+    expect(shouldShowAveragePercentage("up", 1000)).toBe(true);
+    expect(shouldShowAveragePercentage("up", 1000.01)).toBe(false);
   });
 
   it("hides downward percentages at 90 percent and above", () => {
     expect(shouldShowAveragePercentage("down", 89.9)).toBe(true);
     expect(shouldShowAveragePercentage("down", 90)).toBe(false);
     expect(shouldShowAveragePercentage("down", 100)).toBe(false);
+  });
+
+  it("applies the 1000 percent limit when the percentage is requested explicitly", () => {
+    expect(shouldShowAveragePercentage("down", 100, true)).toBe(true);
+    expect(shouldShowAveragePercentage("up", 1000, true)).toBe(true);
+    expect(shouldShowAveragePercentage("up", 1000.01, true)).toBe(false);
   });
 });
 

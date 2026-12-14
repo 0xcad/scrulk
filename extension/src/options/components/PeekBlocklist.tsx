@@ -72,7 +72,7 @@ export function PeekBlocklist() {
       <summary>⚙️ peek preview blocklist</summary>
       <p>
         Tracked URLs matching one of these JavaScript regular expressions open
-        normally instead of in a Peek preview. Filters are case-sensitive and
+        normally instead of in a Peek preview. Use this if Peek previews are otherwise helpful, but you're tempted to load a tracked site in one. Filters are case-sensitive and
         test the complete URL. Enter the pattern without slash delimiters.
       </p>
       <form class="site-list-form" onSubmit={addPattern}>
@@ -82,7 +82,7 @@ export function PeekBlocklist() {
         <input
           id="add-peek-filter"
           type="text"
-          placeholder={String.raw`example\.com/private`}
+          placeholder={String.raw`example\.com/page-i-doomscroll-on`}
           value={input}
           onInput={(event) => setInput((event.target as HTMLInputElement).value)}
           autoComplete="off"

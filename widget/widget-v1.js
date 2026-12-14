@@ -89,7 +89,7 @@ export function renderWidget(mount, snapshot, { days, poweredBy }) {
   const card = element(mount, "section", "scroll-unlock-widget");
   card.dataset.days = String(days);
   card.setAttribute("aria-label", `Tracked site usage over ${days} days`);
-  element(card, "h2", "scroll-unlock-title", `My screentime usage over the past ${days}d`);
+  element(card, "h2", "scroll-unlock-title", `My tracked screentime usage over the past ${days}d`);
   const body = element(card, "div", "scroll-unlock-body");
   const grid = element(body, "ul", "scroll-unlock-grid");
   grid.setAttribute("role", "list");

@@ -11,16 +11,16 @@ interface Props {
 export function shouldShowAveragePercentage(
   direction: AverageDirection,
   percentage: number,
+  alwaysShowPercentage = false,
 ): boolean {
-  return direction === "up" || percentage < 90;
+  return percentage <= 1000 && (alwaysShowPercentage || direction === "up" || percentage < 90);
 }
 
 export function AverageArrow({ direction, percentage, alwaysShowPercentage, title, ariaLabel }: Props) {
   const percentageLabel = `${percentage.toFixed(1)}%`;
-  const showPercentage = alwaysShowPercentage || shouldShowAveragePercentage(direction, percentage);
-  const defaultAriaLabel = showPercentage
-    ? `${percentageLabel} ${direction === "up" ? "higher" : "lower"}`
-    : "lower";
+  const showPercentage = shouldShowAveragePercentage(direction, percentage, alwaysShowPercentage);
+  const directionLabel = direction === "up" ? "higher" : "lower";
+  const defaultAriaLabel = showPercentage ? `${percentageLabel} ${directionLabel}` : directionLabel;
   return (
     <span
       class={`avg-arrow ${direction}`}

@@ -39,8 +39,7 @@ export function Focus() {
     <section>
       <h2 class="scrulk-section-title dashboard-section-title">Focus sessions</h2>
       <p>
-        Focus mode saves your other browser windows and blocks tracked sites.
-        New windows join the current focus session. Close its last window to pause the session and bring back your saved windows.
+        A focus session is a group of browser windows and tabs associated with one particular task you're focused on. You can only open one focus session at a time. Tracked sites are entirely blocked in focus mode, and if you track usage on all sites, focus mode hides the timer and counts your time in a separate category.
       </p>
       {canMerge && <p>Drag a focus session onto another to combine their window groups.</p>}
       {mergeFailed && <p role="alert">Couldn’t merge those focus sessions.</p>}

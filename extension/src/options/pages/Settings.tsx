@@ -17,7 +17,7 @@ export function Settings() {
       <section>
         <h2 class="scrulk-section-title dashboard-section-title">Wake up time</h2>
         <p>
-          What time do you usually have to wake up? Daily usage resets when you need to wake up, not midnight.
+          What time do you usually have to wake up? Daily usage resets when you need to wake up, not at midnight.
         </p>
         <WakeUpTimeField />
       </section>
@@ -25,8 +25,7 @@ export function Settings() {
       <section>
         <h2 class="scrulk-section-title dashboard-section-title">Waiting periods</h2>
         <p>
-          Choose how long the waiting screen stays active before selecting
-          tracked-site time. The timer only runs while its tab is focused.
+          Choose how long the waiting screen stays active before entering a tracked site.
         </p>
         <WaitingDurationField
           field="initialWaitingSeconds"
@@ -40,8 +39,16 @@ export function Settings() {
       </section>
 
       <section>
+        <h2 class="scrulk-section-title dashboard-section-title">Always show timer</h2>
+        <p>
+          Show your total time on all websites, even when the current site is not tracked.
+        </p>
+        <AlwaysShowTimerField />
+      </section>
+
+      <section>
         <h2 class="scrulk-section-title dashboard-section-title">Heavy days</h2>
-        <p>A wake-day counts as heavy when tracked time reaches this threshold.</p>
+        <p>A wake-day counts as "heavy" when tracked time reaches this threshold.</p>
         <NumberField field="heavyDayMinutes" label="Heavy day threshold (minutes)" min={1} max={1440} />
       </section>
 
@@ -61,19 +68,10 @@ export function Settings() {
       <section>
         <h2 class="scrulk-section-title dashboard-section-title">Peek previews</h2>
         <p>
-          Open tracked links clicked on untracked websites in a temporary
-          preview without starting tracked time or applying restrictions.
+          If Peek Previews are enabled, tracked links you click on from untracked pages (for example, in your search engine) will load in a temporary preview without starting tracked time or applying restrictions.
         </p>
         <PeekEnabledField />
         <PeekBlocklist />
-      </section>
-
-      <section>
-        <h2 class="scrulk-section-title dashboard-section-title">Always show timer</h2>
-        <p>
-          Show your total time on all websites, even when the current site is not tracked.
-        </p>
-        <AlwaysShowTimerField />
       </section>
 
       <section>

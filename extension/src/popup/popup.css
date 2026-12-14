@@ -134,6 +134,40 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.focus-resume {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-bottom: -4px;
+  font-size: 11px;
+}
+
+.focus-resume .focus-resume-link,
+.focus-resume-select {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.focus-resume .focus-resume-link {
+  flex: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-transform: none;
+}
+
+.focus-resume-select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.focus-resume-select:disabled {
+  opacity: 1;
+}
+
 .focus-private-note {
   opacity: 0.65;
 }

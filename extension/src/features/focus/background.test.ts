@@ -1,12 +1,17 @@
 import browser from "webextension-polyfill";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FOCUS_SESSIONS,
+  focusWindowGroup,
   type FocusSession,
   type FocusSessionsState,
 } from "../../shared/focusSessions";
 import {
   endFocus,
+  enforceFocusNavigation,
+  isFocusWindow,
+  openFocusTabOutside,
+  stashFocusTab,
   handleFocusTabRemoved,
   handleFocusWindowCreated,
   handleFocusWindowRemoved,
@@ -22,7 +27,7 @@ vi.mock("webextension-polyfill", () => ({
     declarativeNetRequest: { updateSessionRules: vi.fn() },
     runtime: { getURL: () => "chrome-extension://scrulk/" },
     sessions: { getRecentlyClosed: vi.fn(), restore: vi.fn() },
-    tabs: { create: vi.fn(), discard: vi.fn(), query: vi.fn(), remove: vi.fn(), update: vi.fn() },
+    tabs: { create: vi.fn(), discard: vi.fn(), get: vi.fn(), query: vi.fn(), remove: vi.fn(), update: vi.fn() },
     windows: { create: vi.fn(), get: vi.fn(), getAll: vi.fn(), remove: vi.fn(), update: vi.fn() },
   },
 }));
@@ -90,7 +95,7 @@ function openUrls(): Array<Array<string | undefined>> {
 
 async function saveFocus(window: browser.Windows.Window & { id: number }, name?: string): Promise<FocusSession> {
   await startFocus(window.id);
-  const session = state.sessions.find((entry) => entry.runtimeWindowId === window.id)!;
+  const session = state.sessions.find((entry) => focusWindowGroup(entry, window.id))!;
   if (name) await renameFocus(session.id, name);
   closeWindow(window.id);
   await handleFocusWindowRemoved(window.id);
@@ -138,6 +143,11 @@ beforeEach(() => {
     const tab = [...windows.values()].flatMap((window) => window.tabs!).find((entry) => entry.id === id)!;
     tab.discarded = true;
   });
+  vi.mocked(browser.tabs.get).mockImplementation(async (id) => {
+    const tab = [...windows.values()].flatMap((window) => window.tabs!).find((entry) => entry.id === id);
+    if (!tab) throw new Error("Unknown tab");
+    return tab;
+  });
   vi.mocked(browser.tabs.query).mockImplementation(async ({ windowId }) =>
     windows.get(windowId!)?.tabs ?? []
   );
@@ -168,34 +178,35 @@ beforeEach(() => {
   });
 });
 
-describe("merging focus windows", () => {
+afterEach(() => vi.restoreAllMocks());
+
+describe("merging focus sessions", () => {
   it("keeps the destination label and resumes both sets of saved tabs", async () => {
     const sourceWindow = addWindow(["https://source.example", "https://tracked.example/source"]);
     sourceWindow.tabs![0]!.pinned = true;
+    vi.spyOn(Date, "now").mockReturnValue(2_000);
     const source = await saveFocus(sourceWindow, "Source");
+    vi.mocked(Date.now).mockReturnValue(1_000);
     const destination = await saveFocus(addWindow([
       "https://destination.example", "https://tracked.example/destination",
     ]));
-    expect(destination.browserSessionId).not.toBeNull();
+    expect(destination.windows[0]?.browserSessionId).not.toBeNull();
 
+    vi.mocked(Date.now).mockReturnValue(3_000);
     await expect(mergeFocus(source.id, destination.id)).resolves.toBe(true);
     expect(state.sessions).toEqual([expect.objectContaining({
       id: destination.id,
-      name: "Focus window 2",
+      name: "Focus session 2",
       status: "inactive",
-      browserSessionId: null,
-      tabs: [
-        expect.objectContaining({ url: "https://source.example", index: 0, active: false, pinned: true }),
-        expect.objectContaining({ url: "https://destination.example", index: 1, active: true }),
-      ],
+      lastOpenedAt: 2_000,
+      windows: [...destination.windows, ...source.windows],
       stashedTabs: [...destination.stashedTabs, ...source.stashedTabs],
     })]);
     expect(openUrls()).toEqual([]);
 
     await resumeFocus(destination.id);
-    expect(openUrls()).toEqual([["https://source.example", "https://destination.example"]]);
-    expect(state.sessions[0]?.tabs.map((tab) => tab.pinned)).toEqual([true, false]);
-    expect(browser.sessions.restore).not.toHaveBeenCalled();
+    expect(openUrls()).toEqual([["https://destination.example"], ["https://source.example"]]);
+    expect(state.sessions[0]?.windows.map((group) => group.tabs[0]?.pinned)).toEqual([false, true]);
   });
 
   it.each(["source", "destination"] as const)(
@@ -207,24 +218,26 @@ describe("merging focus windows", () => {
       const focus = addWindow(["https://live.example"]);
       const regular = addWindow(["https://regular.example"]);
       await startFocus(focus.id);
-      const live = state.sessions.find((entry) => entry.runtimeWindowId === focus.id)!;
+      const live = state.sessions.find((entry) => focusWindowGroup(entry, focus.id))!;
       await renameFocus(live.id, "Live");
       trackedSites.push("newly-tracked.example");
       const [source, destination] = activeSide === "source" ? [live, saved] : [saved, live];
       const liveTabId = focus.tabs![0]!.id;
 
       await expect(mergeFocus(source.id, destination.id)).resolves.toBe(true);
-      expect([...windows.keys()]).toEqual([focus.id]);
-      expect(openUrls()).toEqual([["https://live.example", "https://saved.example"]]);
+      expect(openUrls()).toEqual([["https://live.example"], ["https://saved.example"]]);
       expect(state.sessions).toEqual([expect.objectContaining({
         id: destination.id,
         name: activeSide === "source" ? "Saved" : "Live",
         status: "active",
-        runtimeWindowId: focus.id,
-        tabs: [
-          expect.objectContaining({ id: live.tabs[0]!.id, runtimeTabId: liveTabId, active: true }),
-          expect.objectContaining({ id: saved.tabs[0]!.id, active: false }),
-        ],
+        windows: expect.arrayContaining([
+          expect.objectContaining({ runtimeWindowId: focus.id, tabs: [
+            expect.objectContaining({ id: live.windows[0]!.tabs[0]!.id, runtimeTabId: liveTabId, active: true }),
+          ] }),
+          expect.objectContaining({ tabs: [
+            expect.objectContaining({ id: saved.windows[0]!.tabs[0]!.id, active: true }),
+          ] }),
+        ]),
         stashedTabs: [
           expect.objectContaining({ url: "https://tracked.example" }),
           expect.objectContaining({ url: "https://newly-tracked.example", runtimeTabId: null }),
@@ -233,35 +246,37 @@ describe("merging focus windows", () => {
       })]);
       expect(browser.declarativeNetRequest.updateSessionRules).toHaveBeenLastCalledWith(
         expect.objectContaining({ addRules: [expect.objectContaining({
-          condition: expect.objectContaining({ tabIds: focus.tabs!.map((tab) => tab.id) }),
+          condition: expect.objectContaining({ tabIds: expect.arrayContaining([...windows.values()].flatMap((window) => window.tabs!.map((tab) => tab.id))) }),
         })] }),
       );
 
-      closeWindow(focus.id);
-      await handleFocusWindowRemoved(focus.id);
-      expect(openUrls()).toEqual([["https://regular.example"]]);
+      await endFocus(destination.id);
+      expect(openUrls()).toEqual([["https://regular.example", "https://tracked.example", "https://newly-tracked.example"]]);
       expect(state.sessions[0]).toMatchObject({ id: destination.id, status: "inactive" });
+      expect(state.sessions[0]?.windows).toHaveLength(2);
     },
   );
 
-  it("rolls back added tabs when the browser fails to add the entire folder", async () => {
+  it("keeps a merged window saved if the browser cannot open it", async () => {
     const saved = await saveFocus(addWindow(["https://first.example", "https://second.example"]));
     const focus = addWindow(["https://live.example"]);
     await startFocus(focus.id);
-    const live = state.sessions.find((entry) => entry.runtimeWindowId === focus.id)!;
-    const originalState = structuredClone(state);
-    const createTab = vi.mocked(browser.tabs.create).getMockImplementation()!;
-    vi.mocked(browser.tabs.create).mockImplementationOnce(createTab)
-      .mockRejectedValueOnce(new Error("Could not open tab"));
-
-    await expect(mergeFocus(saved.id, live.id)).rejects.toThrow("Could not open tab");
-    expect(state).toEqual(originalState);
-    expect(openUrls()).toEqual([["https://live.example"]]);
+    const live = state.sessions.find((entry) => focusWindowGroup(entry, focus.id))!;
+    vi.mocked(browser.sessions.restore).mockRejectedValueOnce(new Error("No native window"));
+    vi.mocked(browser.tabs.create)
+      .mockRejectedValueOnce(new Error("Could not open tab"))
+      .mockRejectedValueOnce(new Error("Could not open fallback tab"));
 
     await expect(mergeFocus(saved.id, live.id)).resolves.toBe(true);
-    expect(openUrls()).toEqual([["https://live.example", "https://first.example", "https://second.example"]]);
-    await expect(mergeFocus(saved.id, live.id)).resolves.toBe(false);
+    expect(state.sessions).toHaveLength(1);
+    expect(state.sessions[0]?.windows[1]).toEqual(saved.windows[0]);
+    expect(openUrls()).toEqual([["https://live.example"]]);
+
+    await endFocus(live.id);
+    await resumeFocus(live.id);
+    expect(openUrls()).toEqual([["https://live.example"], ["https://first.example", "https://second.example"]]);
   });
+
 });
 
 describe("focus window lifecycle", () => {
@@ -290,8 +305,15 @@ describe("focus window lifecycle", () => {
   it("keeps a single-tab focus session saved when its window is closed", async () => {
     const focus = addWindow(["https://focus.example"]);
     addWindow(["https://regular.example"]);
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
     await startFocus(focus.id);
+    const [session] = state.sessions;
+    expect(session?.lastOpenedAt).toBe(1_000);
+    vi.mocked(Date.now).mockReturnValue(2_000);
+    await renameFocus(session!.id, "Reading");
+    expect(state.sessions[0]).toMatchObject({ lastOpenedAt: 1_000, updatedAt: 2_000 });
 
+    vi.mocked(Date.now).mockReturnValue(3_000);
     closeWindow(focus.id);
     await handleFocusTabRemoved(focus.tabs![0]!.id!, {
       windowId: focus.id, isWindowClosing: true,
@@ -301,60 +323,173 @@ describe("focus window lifecycle", () => {
     const [saved] = state.sessions;
     expect(saved).toMatchObject({
       status: "inactive",
-      tabs: [{ url: "https://focus.example", runtimeTabId: null }],
+      lastOpenedAt: 1_000,
+      windows: [{ tabs: [{ url: "https://focus.example", runtimeTabId: null }] }],
     });
 
+    vi.mocked(Date.now).mockReturnValue(4_000);
     await resumeFocus(saved!.id);
     expect(openUrls()).toEqual([["https://focus.example"]]);
-    expect(state.sessions[0]?.status).toBe("active");
+    expect(state.sessions[0]).toMatchObject({ status: "active", lastOpenedAt: 4_000 });
   });
 
-  it("pauses for a new regular window and discards its unchanged new-tab placeholder after restoration", async () => {
-    const focus = addWindow(["https://focus.example", "https://tracked.example"]);
+  it("admits new regular windows to the same session and applies focus behavior to all of them", async () => {
+    const saved = await saveFocus(addWindow(["https://saved.example"]));
+    const focus = addWindow(["https://focus.example"]);
+    const regular = addWindow(["https://regular.example"]);
+    await startFocus(focus.id);
+    const [originalGroup] = state.sessions[1]!.windows;
+    const incoming = addWindow(["https://incoming.example", "https://tracked.example"]);
+    const privateWindow = addWindow(["https://private.example"], true);
+    await handleFocusWindowCreated(incoming.id);
+    await handleFocusWindowCreated(privateWindow.id);
+    await handleFocusWindowCreated(incoming.id);
+
+    const session = state.sessions[1]!;
+    expect(session.status).toBe("active");
+    expect(session.windows.map((group) => group.runtimeWindowId)).toEqual([focus.id, incoming.id]);
+    expect(session.windows[0]).toEqual(originalGroup);
+    expect(session.stashedTabs.map((tab) => tab.url)).toEqual(["https://tracked.example"]);
+    expect(openUrls()).toEqual([["https://focus.example"], ["https://incoming.example"], ["https://private.example"]]);
+    expect(windows.has(regular.id)).toBe(false);
+    expect(await isFocusWindow(incoming.id)).toBe(true);
+    expect(await isFocusWindow(privateWindow.id)).toBe(false);
+    expect(browser.declarativeNetRequest.updateSessionRules).toHaveBeenLastCalledWith(
+      expect.objectContaining({ addRules: [expect.objectContaining({
+        condition: expect.objectContaining({ tabIds: [focus.tabs![0]!.id, incoming.tabs![0]!.id] }),
+      })] }),
+    );
+
+    const [secondTab] = session.windows[1]!.tabs;
+    await openFocusTabOutside(session.id, secondTab!.id);
+    expect(browser.windows.update).toHaveBeenLastCalledWith(incoming.id, { focused: true });
+    await resumeFocus(saved.id);
+    await startFocus(incoming.id);
+    expect(state.sessions.filter((entry) => entry.status === "active").map((entry) => entry.id)).toEqual([session.id]);
+    expect(state.sessions[0]?.status).toBe("inactive");
+    await expect(enforceFocusNavigation(secondTab!.runtimeTabId!, incoming.id, "https://tracked.example")).resolves.toBe(true);
+    expect(browser.tabs.update).toHaveBeenLastCalledWith(secondTab!.runtimeTabId, { url: "https://incoming.example" });
+    await stashFocusTab(secondTab!.runtimeTabId!);
+    expect(windows.get(focus.id)?.tabs?.[0]?.url).toBe("https://focus.example");
+    expect(windows.get(incoming.id)?.tabs?.[0]?.url).toBe("about:newtab");
+
+    const active = state.sessions[1]!;
+    await endFocus(active.id);
+    expect(openUrls()).toEqual([["https://private.example"], ["https://regular.example", "https://tracked.example", "https://incoming.example"]]);
+    expect(state.sessions[1]?.windows.map((group) => group.runtimeWindowId)).toEqual([null, null]);
+    await resumeFocus(active.id);
+    expect(openUrls()).toEqual([["https://private.example"], ["https://focus.example"], ["about:newtab"]]);
+  });
+
+  it("removes a closed member group, then pauses and restores regular windows when the last member closes", async () => {
+    const focus = addWindow(["https://focus.example"]);
     addWindow(["https://regular.example"]);
     await startFocus(focus.id);
+    const incoming = addWindow(["https://incoming.example"]);
+    await handleFocusWindowCreated(incoming.id);
 
-    addTab(focus.id, "about:newtab");
-    await handleFocusWindowCreated(focus.id);
-    expect(state.sessions[0]?.status).toBe("active");
+    closeWindow(focus.id);
+    await handleFocusWindowRemoved(focus.id);
+    expect(openUrls()).toEqual([["https://incoming.example"]]);
+    expect(state.sessions[0]).toMatchObject({ status: "active", windows: [{ runtimeWindowId: incoming.id }] });
 
-    const placeholder = addWindow(["about:newtab"]);
-    await handleFocusWindowCreated(placeholder.id);
+    closeWindow(incoming.id);
+    await handleFocusWindowRemoved(incoming.id);
     expect(openUrls()).toEqual([["https://regular.example"]]);
     expect(state.sessions[0]).toMatchObject({
-      status: "inactive",
-      tabs: [{ url: "https://focus.example" }, { url: "about:newtab" }],
-      stashedTabs: [{ url: "https://tracked.example" }],
+      status: "inactive", windows: [{ runtimeWindowId: null, tabs: [{ url: "https://incoming.example" }] }],
     });
   });
 
-  it("keeps the incoming window if its initial tab navigates while restoration runs", async () => {
-    const focus = addWindow(["https://focus.example"]);
+  it("pauses when an outside tab needs its own regular window", async () => {
+    const focus = addWindow(["https://focus.example", "https://tracked.example"]);
+    await startFocus(focus.id);
+    const session = state.sessions[0]!;
+    await openFocusTabOutside(session.id, session.stashedTabs[0]!.id);
+    const [outsideId] = windows.keys();
+    await handleFocusWindowCreated(outsideId!);
+    expect(openUrls()).toEqual([["https://tracked.example"]]);
+    expect(await isFocusWindow(outsideId)).toBe(false);
+    expect(state.sessions[0]?.status).toBe("inactive");
+  });
+
+  it("preserves all remaining groups when both windows close before the events are handled", async () => {
+    const first = addWindow(["https://first.example"]);
     addWindow(["https://regular.example"]);
-    await startFocus(focus.id);
+    await startFocus(first.id);
+    const second = addWindow(["https://second.example"]);
+    await handleFocusWindowCreated(second.id);
 
-    const incoming = addWindow(["about:newtab"]);
-    vi.mocked(browser.sessions.restore).mockImplementationOnce(async () => {
-      incoming.tabs![0]!.pendingUrl = "https://incoming.example";
-      return { window: addWindow(["https://regular.example"]), lastModified: Date.now() };
-    });
-    await handleFocusWindowCreated(incoming.id);
-    expect(windows.has(incoming.id)).toBe(true);
-    expect(state.sessions[0]?.status).toBe("inactive");
+    closeWindow(first.id);
+    closeWindow(second.id);
+    await handleFocusWindowRemoved(first.id);
+    await handleFocusWindowRemoved(second.id);
+    expect(openUrls()).toEqual([["https://regular.example"]]);
+    const [session] = state.sessions;
+    expect(session).toMatchObject({ status: "inactive", windows: [
+      { runtimeWindowId: null, tabs: [{ url: "https://first.example" }] },
+      { runtimeWindowId: null, tabs: [{ url: "https://second.example" }] },
+    ] });
   });
 
-  it("keeps the new window when there are no regular windows to restore", async () => {
-    const focus = addWindow(["https://focus.example"]);
-    await startFocus(focus.id);
+  it("reconnects multiple groups with new runtime IDs and saves unmatched snapshots on restart", async () => {
+    const first = addWindow(["https://first.example"]);
+    await startFocus(first.id);
+    const second = addWindow(["https://second.example"]);
+    const third = addWindow(["https://third.example"]);
+    await handleFocusWindowCreated(second.id);
+    await handleFocusWindowCreated(third.id);
+    const [session] = state.sessions;
 
-    const incoming = addWindow(["about:newtab"]);
-    await startFocus(incoming.id);
-    expect(state.sessions).toHaveLength(1);
-    expect(state.sessions[0]?.runtimeWindowId).toBe(focus.id);
+    windows.clear();
+    const restoredSecond = addWindow(["https://second.example"]);
+    const restoredFirst = addWindow(["https://first.example"]);
+    await reconcileFocusWindows();
+    expect(state.sessions[0]).toMatchObject({ id: session!.id, status: "active", windows: [
+      { id: session!.windows[0]!.id, runtimeWindowId: restoredFirst.id },
+      { id: session!.windows[1]!.id, runtimeWindowId: restoredSecond.id },
+      { id: session!.windows[2]!.id, runtimeWindowId: null, tabs: [{ url: "https://third.example" }] },
+    ] });
+  });
 
-    await handleFocusWindowCreated(incoming.id);
-    expect([...windows.keys()]).toEqual([incoming.id]);
-    expect(state.sessions[0]?.status).toBe("inactive");
+  it("does not guess which group owns a browser window when unmarked snapshots match", async () => {
+    const first = addWindow(["about:newtab"]);
+    await startFocus(first.id);
+    const second = addWindow(["about:newtab"]);
+    await handleFocusWindowCreated(second.id);
+
+    windows.clear();
+    const normal = addWindow(["about:newtab"]);
+    await reconcileFocusWindows();
+    expect(await isFocusWindow(normal.id)).toBe(false);
+    expect(state.sessions[0]).toMatchObject({
+      status: "inactive", windows: [{ runtimeWindowId: null }, { runtimeWindowId: null }],
+    });
+  });
+
+  it("preserves a group whose resume fails and retries it on the next resume", async () => {
+    const first = addWindow(["https://first.example"]);
+    await startFocus(first.id);
+    const second = addWindow(["https://second.example"]);
+    await handleFocusWindowCreated(second.id);
+    const sessionId = state.sessions[0]!.id;
+    await endFocus(sessionId);
+    addWindow(["https://regular.example"]);
+
+    recentlyClosed = [];
+    vi.mocked(browser.windows.create)
+      .mockImplementationOnce(async () => addWindow(["https://first.example"]))
+      .mockRejectedValueOnce(new Error("Cannot reopen window"));
+    await expect(resumeFocus(sessionId)).rejects.toThrow("Could not open all focus session windows");
+    expect(openUrls()).toEqual([["https://first.example"]]);
+    expect(state.sessions[0]).toMatchObject({ status: "active", windows: [
+      { tabs: [{ url: "https://first.example" }] },
+      { runtimeWindowId: null, tabs: [{ url: "https://second.example" }] },
+    ] });
+    await endFocus(sessionId);
+    expect(openUrls()).toEqual([["https://regular.example"]]);
+    await resumeFocus(sessionId);
+    expect(openUrls()).toEqual([["https://first.example"], ["https://second.example"]]);
   });
 
   it("keeps the original regular window if closing it fails", async () => {
@@ -390,7 +525,7 @@ describe("focus window lifecycle", () => {
         expect(windows.has(closed.id)).toBe(false);
         expect(openUrls()).toEqual([["https://kept.example"], ["https://closed.example"]]);
         expect(state.sessions[0]).toMatchObject({
-          status: "inactive", runtimeWindowId: null, regularWindows: [], closingAction: null,
+          status: "inactive", windows: [{ runtimeWindowId: null }], regularWindows: [], closingAction: null,
         });
       } finally {
         vi.useRealTimers();
@@ -416,7 +551,7 @@ describe("focus window lifecycle", () => {
         ["https://focus.example"], ["https://regular.example", "https://tracked.example"],
       ]);
       expect(state.sessions[0]).toMatchObject({
-        status: "inactive", runtimeWindowId: null, stashedTabs: [], closingAction: null,
+        status: "inactive", windows: [{ runtimeWindowId: null }], stashedTabs: [], closingAction: null,
       });
       expect(browser.declarativeNetRequest.updateSessionRules).toHaveBeenLastCalledWith(
         expect.objectContaining({ addRules: [] }),
@@ -439,6 +574,28 @@ describe("focus window lifecycle", () => {
     } finally {
       Reflect.deleteProperty(browser.runtime, "getBrowserInfo");
     }
+  });
+
+  it("retries only the remaining stashed tabs when ending a session was interrupted", async () => {
+    const first = addWindow(["https://first.example", "https://tracked.example/first"]);
+    addWindow(["https://regular.example"]);
+    await startFocus(first.id);
+    const second = addWindow(["https://second.example", "https://tracked.example/second"]);
+    await handleFocusWindowCreated(second.id);
+    const sessionId = state.sessions[0]!.id;
+    const createTab = vi.mocked(browser.tabs.create).getMockImplementation()!;
+    vi.mocked(browser.tabs.create)
+      .mockImplementationOnce(createTab)
+      .mockRejectedValueOnce(new Error("Could not return tab"))
+      .mockRejectedValueOnce(new Error("Could not open fallback tab"));
+
+    await expect(endFocus(sessionId)).rejects.toThrow();
+    expect(state.sessions[0]).toMatchObject({
+      status: "active", closingAction: "ending", stashedTabs: [{ url: "https://tracked.example/second" }],
+    });
+    await endFocus(sessionId);
+    expect(openUrls()).toEqual([["https://regular.example", "https://tracked.example/first", "https://tracked.example/second"]]);
+    expect(state.sessions[0]).toMatchObject({ status: "inactive", closingAction: null, stashedTabs: [] });
   });
 
   it("restores snapshots after browser restart when native closed-window entries are gone", async () => {

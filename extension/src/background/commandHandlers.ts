@@ -84,7 +84,7 @@ const COMMAND_HANDLERS = {
   "focus:rename": (message) => renameFocus(message.sessionId, message.name),
   "focus:merge": (message) => mergeFocus(message.sourceId, message.destinationId),
   "focus:openTabOutside": (message) =>
-    openFocusTabOutside(message.sessionId, message.tabId),
+    withRecompute(() => openFocusTabOutside(message.sessionId, message.tabId)),
   "focus:getContext": (_message, sender) => isFocusWindow(sender.tab?.windowId),
   "survey:submit": (message, sender) => handleSurveySubmit(message, sender.tab?.id),
   "survey:continue": (_message, sender) =>

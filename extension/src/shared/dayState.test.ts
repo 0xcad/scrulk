@@ -110,16 +110,24 @@ describe("isUsageStreakDay", () => {
 });
 
 describe("liveUsageStreakCount", () => {
-  it("keeps a completed streak visible before today qualifies", () => {
-    expect(liveUsageStreakCount(2, DEFAULT_DAY_STATE, Date.now())).toBe(2);
+  it("hides a completed streak when only all-sites usage is recorded", () => {
+    expect(liveUsageStreakCount(
+      2,
+      { ...DEFAULT_DAY_STATE, allSitesMs: STREAK_THRESHOLD_MS },
+      10_000,
+    )).toBe(0);
   });
 
-  it("adds today after tracked usage reaches the threshold", () => {
+  it("shows the completed streak once there is tracked usage before today qualifies", () => {
+    expect(liveUsageStreakCount(2, { ...DEFAULT_DAY_STATE, activeSince: 9_999 }, 10_000)).toBe(2);
+  });
+
+  it("adds today when the open tracked segment reaches the threshold", () => {
     expect(
       liveUsageStreakCount(
         2,
-        { ...DEFAULT_DAY_STATE, totalMs: STREAK_THRESHOLD_MS },
-        Date.now(),
+        { ...DEFAULT_DAY_STATE, activeSince: 5_000 },
+        5_000 + STREAK_THRESHOLD_MS,
       ),
     ).toBe(3);
   });

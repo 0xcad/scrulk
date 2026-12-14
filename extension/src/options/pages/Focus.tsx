@@ -37,15 +37,15 @@ export function Focus() {
 
   return (
     <section>
-      <h2 class="scrulk-section-title dashboard-section-title">Focus windows</h2>
+      <h2 class="scrulk-section-title dashboard-section-title">Focus sessions</h2>
       <p>
         Focus mode saves your other browser windows and blocks tracked sites.
-        Close the focus window or open a new browser window to pause focus and bring back your saved windows.
+        New windows join the current focus session. Close its last window to pause the session and bring back your saved windows.
       </p>
-      {canMerge && <p>Drag a focus window onto another to merge their tabs.</p>}
-      {mergeFailed && <p role="alert">Couldn’t merge those focus windows.</p>}
+      {canMerge && <p>Drag a focus session onto another to combine their window groups.</p>}
+      {mergeFailed && <p role="alert">Couldn’t merge those focus sessions.</p>}
       {state.sessions.length === 0 ? (
-        <p class="focus-empty">Start focus mode from the extension popup to create a focus window.</p>
+        <p class="focus-empty">Start focus mode from the extension popup to create a focus session.</p>
       ) : (
         <div class="focus-session-list">
           {state.sessions.map((session, index) => (
@@ -83,22 +83,37 @@ function FocusSessionDetails({
   setDrag: (next: FocusSessionDrag) => void;
   merge: (sourceId: string, destinationId: string) => Promise<void>;
 }) {
+  const [ending, setEnding] = useState(false);
+  const [endFailed, setEndFailed] = useState(false);
   const canDrop = canMerge && drag !== null && drag.sourceId !== session.id;
   const isDropTarget = canDrop && drag.targetId === session.id;
+  const tabCount = session.windows.reduce((count, group) => count + group.tabs.length, 0);
   const action = (event: Event, operation: () => void) => {
     event.preventDefault();
     event.stopPropagation();
     operation();
   };
   const rename = () => {
-    const next = window.prompt("Name this focus window", session.name ?? "");
+    const next = window.prompt("Name this focus session", session.name ?? "");
     if (next === null) return;
     void sendCommand({ type: "focus:rename", sessionId: session.id, name: next });
   };
   const remove = () => {
-    if (!window.confirm("Delete this focus window and all of its saved and stashed tabs?")) return;
+    if (!window.confirm("Delete this focus session and all of its saved and stashed tabs?")) return;
     void sendCommand({ type: "focus:delete", sessionId: session.id });
   };
+
+  async function end() {
+    setEnding(true);
+    setEndFailed(false);
+    try {
+      await sendCommand({ type: "focus:end", sessionId: session.id });
+    } catch {
+      setEndFailed(true);
+    } finally {
+      setEnding(false);
+    }
+  }
 
   return (
     <details
@@ -134,25 +149,23 @@ function FocusSessionDetails({
         <button
           type="button"
           class="focus-session-name"
-          title="Rename focus window"
+          title="Rename focus session"
           onClick={(event) => action(event, rename)}
         >
           {name}
         </button>
         <span class={`focus-session-status ${session.status}`}>{session.status === "active" ? "open" : "saved"}</span>
         <span class="focus-session-counts">
-          {session.tabs.length} {session.tabs.length === 1 ? "tab" : "tabs"}
+          {tabCount} {tabCount === 1 ? "tab" : "tabs"}
           {session.stashedTabs.length > 0 && ` · ${session.stashedTabs.length} stashed`}
         </span>
         <span class="focus-session-actions">
           {session.status === "active" ? (
             <button
               type="button"
-              disabled={session.closingAction !== null}
-              onClick={(event) => action(event, () => {
-                void sendCommand({ type: "focus:end", sessionId: session.id });
-              })}
-            >{session.closingAction ? "ending…" : "end"}</button>
+              disabled={ending || session.closingAction === "deleting"}
+              onClick={(event) => action(event, () => void end())}
+            >{ending ? "ending…" : "end"}</button>
           ) : (
             <button
               type="button"
@@ -164,13 +177,23 @@ function FocusSessionDetails({
           )}
           <button
             type="button"
-            aria-label="Delete focus window"
-            title="Delete focus window"
+            aria-label="Delete focus session"
+            title="Delete focus session"
             onClick={(event) => action(event, remove)}
           >🗑️</button>
         </span>
       </summary>
-      <FocusTabList label="Tabs" tabs={session.tabs} sessionId={session.id} />
+      {endFailed && <p role="alert">Couldn’t end the focus session.</p>}
+      {session.windows.map((group, index) => (
+        <FocusTabList
+          key={group.id}
+          label={session.windows.length === 1 ? "Tabs" : `Window ${index + 1}`}
+          tabs={group.tabs}
+          sessionId={session.id}
+          divider={index > 0}
+          saved={session.status === "active" && group.runtimeWindowId === null}
+        />
+      ))}
       {session.stashedTabs.length > 0 && (
         <FocusTabList label="Stashed tabs" tabs={session.stashedTabs} sessionId={session.id} />
       )}
@@ -182,14 +205,19 @@ function FocusTabList({
   label,
   tabs,
   sessionId,
+  divider = false,
+  saved = false,
 }: {
   label: string;
   tabs: FocusTabSnapshot[];
   sessionId: string;
+  divider?: boolean;
+  saved?: boolean;
 }) {
   return (
     <div class="focus-tabs">
-      <h3>{label}</h3>
+      {divider && <hr class="focus-window-divider" />}
+      <h3>{label}{saved && " · saved"}</h3>
       <ul>
         {tabs.map((tab) => (
           <li key={tab.id}>

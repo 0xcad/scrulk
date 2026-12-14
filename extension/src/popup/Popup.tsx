@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import browser from "webextension-polyfill";
 import {
   domainsOverlap,
@@ -18,7 +18,13 @@ import {
 import { sendCommand } from "../shared/messages";
 import { DEFAULT_DAY_STATE, effectiveAllSitesMs, effectiveFocusMs, effectiveMs, liveUsageStreakCount, type DayState } from "../shared/dayState";
 import type { Settings } from "../shared/settings";
-import { DEFAULT_FOCUS_SESSIONS, type FocusSessionsState } from "../shared/focusSessions";
+import {
+  DEFAULT_FOCUS_SESSIONS,
+  focusSessionName,
+  focusWindowGroup,
+  type FocusSession,
+  type FocusSessionsState,
+} from "../shared/focusSessions";
 import { formatDuration } from "../shared/wakeDay";
 
 function formatWakeTime(t: string): string {
@@ -75,6 +81,81 @@ function WakeUpRow({ value }: { value: string }) {
   );
 }
 
+function FocusResume({ sessions }: { sessions: FocusSession[] }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [resuming, setResuming] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const select = useRef<HTMLSelectElement>(null);
+  const selection = useRef<{ initial: string; changed?: string } | null>(null);
+  const resumeInProgress = useRef(false);
+
+  const options = sessions
+    .map((session, index) => ({ session, name: focusSessionName(session, index) }))
+    .filter(({ session }) => session.status === "inactive" && session.closingAction === null)
+    .sort((a, b) => b.session.lastOpenedAt - a.session.lastOpenedAt);
+  const selected = options.find(({ session }) => session.id === selectedId) ?? options[0];
+  if (!selected) return null;
+
+  async function resume(sessionId: string) {
+    if (resumeInProgress.current || !options.some(({ session }) => session.id === sessionId)) return;
+    resumeInProgress.current = true;
+    setResuming(true);
+    setFailed(false);
+    try {
+      await sendCommand({ type: "focus:resume", sessionId });
+    } catch {
+      setFailed(true);
+    } finally {
+      resumeInProgress.current = false;
+      setResuming(false);
+    }
+  }
+
+  return (
+    <>
+      <div class="focus-resume">
+        <button
+          type="button"
+          class="focus-resume-link"
+          disabled={resuming}
+          onMouseDown={(event) => {
+            // The click commits the selection when the dropdown has focus.
+            if (event.button === 0 && document.activeElement === select.current) event.preventDefault();
+          }}
+          onClick={() => void resume(select.current?.value ?? selected.session.id)}
+        >
+          Resume
+        </button>
+        <select
+          ref={select}
+          class="focus-resume-select"
+          aria-label="Focus session to resume"
+          title={selected.name}
+          value={selected.session.id}
+          disabled={resuming || options.length === 1}
+          onFocus={(event) => { selection.current = { initial: event.currentTarget.value }; }}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (selection.current) selection.current.changed = value;
+            setSelectedId(value);
+          }}
+          onBlur={(event) => {
+            const value = event.currentTarget.value;
+            const current = selection.current;
+            selection.current = null;
+            if (current?.changed === value && current.initial !== value) void resume(value);
+          }}
+        >
+          {options.map(({ session, name }) => (
+            <option key={session.id} value={session.id}>{name}</option>
+          ))}
+        </select>
+      </div>
+      {failed && <p class="warning" role="alert">Couldn’t resume the focus session.</p>}
+    </>
+  );
+}
+
 async function getActiveTabHost(): Promise<string | null> {
   const [tab] = await browser.tabs.query({
     active: true,
@@ -106,6 +187,8 @@ export function Popup() {
   const [focusSessions, setFocusSessions] = useState<FocusSessionsState>(DEFAULT_FOCUS_SESSIONS);
   const [tabContext, setTabContext] = useState<PopupTabContext | null>(null);
   const [siteError, setSiteError] = useState<string | null>(null);
+  const [endingFocus, setEndingFocus] = useState(false);
+  const [endFocusFailed, setEndFocusFailed] = useState(false);
 
   useEffect(() => {
     void getSettings().then(setLocal);
@@ -159,9 +242,10 @@ export function Popup() {
   const trackedMs = effectiveMs(state, now);
   const allSitesMs = effectiveAllSitesMs(state, now);
   const focusMs = effectiveFocusMs(state, now);
-  const focusSession = focusSessions.sessions.find((session) =>
-    session.status === "active" && session.runtimeWindowId === tabContext?.windowId
-  );
+  const windowId = tabContext?.windowId;
+  const focusSession = windowId === null || windowId === undefined
+    ? undefined
+    : focusSessions.sessions.find((session) => focusWindowGroup(session, windowId));
   const todayMs = settings.alwaysShowTimer ? allSitesMs : trackedMs;
   const display = formatDuration(todayMs);
   const usageStreak = liveUsageStreakCount(settings.usageStreak, state, now);
@@ -193,6 +277,18 @@ export function Popup() {
   const onDone = async () => {
     await sendCommand({ type: "popup:done" });
   };
+
+  async function endFocusSession(sessionId: string) {
+    setEndingFocus(true);
+    setEndFocusFailed(false);
+    try {
+      await sendCommand({ type: "focus:end", sessionId });
+    } catch {
+      setEndFocusFailed(true);
+    } finally {
+      setEndingFocus(false);
+    }
+  }
 
   return (
     <main class="popup-shell">
@@ -276,10 +372,10 @@ export function Popup() {
             <>
               <button
                 type="button"
-                disabled={focusSession.closingAction !== null}
-                onClick={() => sendCommand({ type: "focus:end", sessionId: focusSession.id })}
+                disabled={endingFocus || focusSession.closingAction === "deleting"}
+                onClick={() => void endFocusSession(focusSession.id)}
               >
-                {focusSession.closingAction ? "ending focus…" : "end focus"}
+                {endingFocus ? "ending focus…" : "end focus"}
               </button>
               <button
                 type="button"
@@ -292,19 +388,25 @@ export function Popup() {
               >
                 stash tab for later
               </button>
+              {endFocusFailed && <p class="warning" role="alert">Couldn’t end the focus session.</p>}
             </>
           ) : (
-            <button
-              type="button"
-              disabled={tabContext.windowId === null}
-              onClick={() => {
-                if (tabContext.windowId !== null) {
-                  void sendCommand({ type: "focus:start", windowId: tabContext.windowId });
-                }
-              }}
-            >
-              start focus
-            </button>
+            <>
+              {tabContext.windowId !== null && !focusSessions.sessions.some((session) => session.status === "active") && (
+                <FocusResume sessions={focusSessions.sessions} />
+              )}
+              <button
+                type="button"
+                disabled={tabContext.windowId === null}
+                onClick={() => {
+                  if (tabContext.windowId !== null) {
+                    void sendCommand({ type: "focus:start", windowId: tabContext.windowId });
+                  }
+                }}
+              >
+                start focus
+              </button>
+            </>
           )
         )}
         {tabContext?.incognito && (

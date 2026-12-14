@@ -289,7 +289,8 @@ browser.permissions.onRemoved.addListener(() => runBackgroundTask(handleSharePer
 onFocusSessionsChange((next, previous) => {
   const activeWindowIds = (state: typeof next) => state.sessions
     .filter((session) => session.status === "active" && session.closingAction === null)
-    .map((session) => session.runtimeWindowId);
+    .flatMap((session) => session.windows)
+    .flatMap(({ runtimeWindowId }) => runtimeWindowId === null ? [] : [runtimeWindowId]);
   const before = new Set(activeWindowIds(previous));
   const after = activeWindowIds(next);
   if (before.size === after.length && after.every((id) => before.has(id))) return;

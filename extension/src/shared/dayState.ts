@@ -274,5 +274,6 @@ export function liveUsageStreakCount(
   state: DayState,
   now: number,
 ): number {
+  if (effectiveMs(state, now) <= 0) return 0;
   return completedStreak + (isUsageStreakDay(state, now) ? 1 : 0);
 }

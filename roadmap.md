@@ -70,6 +70,8 @@ idea: a way to share your calendar view on a webserver, as an embed/iframe (work
     * users should ofc be able to set their own custom css for the widget, too. they can also choose what server they send their info to, for self-hosting purposes.
     * can customize their widget / what data they send. so it's either a 7d view of tracked usage, or a 30d view. 
 
+Need to be able to resume last focus tab from the extension popup itself, that needs to be fast. also ideally add a dropdown to select a focus tab to resume
+
 ## TODO:
 
 * need to change icons ofc
@@ -93,6 +95,7 @@ TODO: focus mode timer flashes on load
 
 re browser resizability: consider having a flag to turn this feature off (great for tiling window managers, less so for, say, a mac computer). say so in the "resize this window" dialogue, and put a link to the setting...
 
+idea: show the user their prev submissions as placeholder on the waiting page
 
 ## Ideas I doubt I could personally implement, or perhaps could use
 
@@ -117,8 +120,6 @@ Could perhaps turn or turn off this setting? "Deep focus" mode or something, whi
 
 Idea: gate the user based on previous behavior? allow user to set screentime goal. if user is below this goal, do not show waiting screens to them. give them a clear way where they can see if they go over time, they click a button ("accept"), and then lose no-waiting-screen privileges. make the conditions to go back to no-waiting screen very clear (like a probation).
 * I don't think it is helpful to me actually, or matches my goals of finding other things to be doing with my time. could be helpful for others though
-
-idea: show the user their prev submissions as placeholder on the waiting page
 
 ## ideas I've determined may be bad
 
